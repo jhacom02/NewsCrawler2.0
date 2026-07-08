@@ -1,211 +1,106 @@
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlparse
-from http.client import RemoteDisconnected
-from datetime import datetime
-import re
+import argparse
 import os
-import json
-import html
-import time
-import pandas as pd
-from openpyxl import load_workbook
-from openpyxl.styles import Alignment, Border, Side, Font, PatternFill
-from time import sleep
+import sys
+from datetime import date, datetime
+from pathlib import Path
 
-from dedupe import *
+from config import CONFIG, ensure_logs_dir, get_env, load_env
+from crawler import crawl_news, load_press, load_query
+from filter import deduplicate, filter_by_lookback
+from formatter import build_messages
+from scorer import score_articles, select_top_per_category, trim_total
+from summarizer import summarize_articles
+from telegram_sender import send_telegram_messages
+
+BASE_DIR = Path(__file__).resolve().parent
 
 
-# 매일 오전 5:00 FICC 뉴스 크롤링 실행
-def crawl(query_dict):
-    datas = []
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="FICC 뉴스 크롤링 및 텔레그램 전송")
+    parser.add_argument("--dry-run", action="store_true", help="텔레그램 전송 없이 메시지 콘솔 출력")
+    parser.add_argument("--no-telegram", action="store_true", help="텔레그램 전송 없이 실행")
+    return parser.parse_args()
 
-    print("================ Start crawling ================")
-    print(f"Target Date : {start_date} ~ {end_date}")
+
+def _print_stats(label: str, count: int) -> None:
+    print(f"  {label}: {count}건")
+
+
+def run_pipeline(
+    dry_run: bool = False,
+    no_telegram: bool = False,
+) -> int:
+    load_env()
+    ensure_logs_dir()
+
+    json_dir = get_env("JSON_DIR") or str(BASE_DIR / "json")
+    query_dict = load_query(os.path.join(json_dir, "query.json"))
+    press_dict = load_press(os.path.join(json_dir, "press.json"))
+    category_order = list(query_dict.keys())
+
+    print("========== FICC 뉴스 파이프라인 시작 ==========")
+    print(f"시각: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print()
 
-    num = 0
-    total = 0
+    articles = crawl_news(query_dict, press_dict)
+    _print_stats("크롤링", len(articles))
 
-    for _, query_list in query_dict.items():
-        total += len(query_list)
+    articles = filter_by_lookback(articles)
+    if not articles:
+        print("수집된 기사가 없습니다.")
+        return 0
 
-    for category, query_list in query_dict.items():
-        print(f"========== [{category}] ==========")
+    articles = score_articles(articles)
+    articles = deduplicate(articles)
+    articles = select_top_per_category(articles, category_order)
+    articles = trim_total(articles)
 
-        for query in query_list:
-            num += 1
-            encoded_query = quote(query)
-            percent = num / total * 100
+    if not articles:
+        print("선별된 기사가 없습니다.")
+        return 0
 
-            print(f"[Query {num}] ({percent:.0f}%) {category} / {query}")
+    print(f"\n최종 선별: {len(articles)}건")
+    for cat in category_order:
+        cnt = sum(1 for a in articles if a.category == cat)
+        if cnt:
+            print(f"  - {cat}: {cnt}건")
 
-            for start_index in range(start, end + 1, display):
-                url = (
-                    "https://openapi.naver.com/v1/search/news.json"
-                    f"?query={encoded_query}&display={display}&start={start_index}&sort=date"
-                )
+    articles = summarize_articles(articles)
 
-                req = Request(url)
-                req.add_header("X-Naver-Client-Id", CLIENT_ID)
-                req.add_header("X-Naver-Client-Secret", CLIENT_SECRET)
-                req.add_header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                req.add_header("Connection", "close")
+    date_str = date.today().strftime("%Y-%m-%d")
+    messages = build_messages(date_str, articles, category_order)
 
-                try:
-                    with urlopen(req, timeout=10) as resp:
-                        if resp.status != 200:
-                            body = resp.read()
-                            try:
-                                print(" [Error]", resp.status, body.decode("utf-8"))
-                            except Exception:
-                                print(" [Error]", resp.status, body)
-                            break
+    print(f"\n메시지 생성: {len(messages)}통")
+    for i, msg in enumerate(messages, 1):
+        print(f"  [{i}] {len(msg)}자")
 
-                        data = json.loads(resp.read().decode("utf-8"))
-                        items = data.get("items", [])
+    if dry_run:
+        print("\n========== DRY RUN ==========")
+        for i, msg in enumerate(messages, 1):
+            print(f"\n----- Message {i}/{len(messages)} -----")
+            print(msg)
+        print("\n========== DRY RUN END ==========")
+    elif not no_telegram:
+        send_telegram_messages(messages)
+    else:
+        print("텔레그램 전송 스킵 (--no-telegram)")
 
-                        if not items:
-                            break
-
-                        for item in items:
-                            raw_date = item.get("pubDate", "")
-
-                            try:
-                                dt = datetime.strptime(raw_date, "%a, %d %b %Y %H:%M:%S %z")
-                                pub_date = dt.strftime("%Y-%m-%d %H:%M")
-                            except ValueError:
-                                continue
-
-                            if not (start_date <= dt.date() <= end_date):
-                                continue
-
-                            title = html.unescape(re.sub(remove_tag, "", item.get("title", "")))
-                            link = item.get("originallink") or item.get("link", "")
-
-                            domain = urlparse(link).netloc
-                            domain = re.sub(r"^(www\.)?", "", domain)
-
-                            if domain not in press:
-                                continue
-
-                            press_name = press[domain]
-                            norm_title = normalize_title(title)
-
-                            datas.append([
-                                category,
-                                pub_date,
-                                title,
-                                press_name,
-                                link,
-                                norm_title,
-                                query
-                            ])
-
-                except RemoteDisconnected as e:
-                    print(f"RemoteDisconnected: {e}")
-                    break
-
-                except HTTPError as e:
-                    err = e.read()
-                    try:
-                        print("HTTPError:", e.code, e.reason, err.decode("utf-8"))
-                    except Exception:
-                        print("HTTPError:", e.code, e.reason, err)
-                    break
-
-                except URLError as e:
-                    print("URLError:", e.reason)
-                    break
-
-                time.sleep(sleep_sec)
-
-        print(f" - {category} crawling done")
-        print()
-
-    print("================ Crawling completed! ================")
-    return datas
+    print("\n========== 파이프라인 완료 ==========")
+    return 0
 
 
-def style_worksheet(ws):
-    ws.column_dimensions["A"].width = 17
-    ws.column_dimensions["B"].width = 70
-    ws.column_dimensions["C"].width = 17
-    ws.column_dimensions["D"].width = 70
-    ws.column_dimensions["E"].width = 17
+def main() -> int:
+    args = parse_args()
 
-    center_align = Alignment(horizontal="center", vertical="center", wrap_text=False)
-    thin_border = Border(
-        left=Side(style="thin"),
-        right=Side(style="thin"),
-        top=Side(style="thin"),
-        bottom=Side(style="thin"),
-    )
-    header_fill = PatternFill(fill_type="solid", fgColor="D9D9D9")
-    normal_font = Font(color="000000")
-    bold_font = Font(bold=True, color="000000")
-
-    for row in ws.iter_rows():
-        for cell in row:
-            cell.alignment = center_align
-            cell.border = thin_border
-            cell.font = normal_font
-
-    for cell in ws[1]:
-        cell.fill = header_fill
-        cell.font = bold_font
-
-    ws.freeze_panes = "A2"
-    ws.auto_filter.ref = ws.dimensions
+    try:
+        return run_pipeline(
+            dry_run=args.dry_run,
+            no_telegram=args.no_telegram,
+        )
+    except Exception as e:
+        print(f"\n오류: {e}")
+        return 1
 
 
-def makefile(crawling_results, query_dict):
-    file_name = f"[{end_date}] FICC_News.xlsx"
-    file_path = os.path.join(OUTPUT_DIR, file_name)
-
-    columns = ["Category", "Date", "Title", "Press", "Link", "NormTitle", "Query"]
-    web_df = pd.DataFrame(crawling_results, columns=columns)
-
-    if web_df.empty:
-        print("No news saved")
-        return
-
-    web_df, stats = process_articles(web_df)
-
-    after_cnt = stats["after"]
-
-    with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
-        for category in query_dict.keys():
-            category_df = web_df[web_df["Category"] == category].copy()
-
-            save_df = category_df[["Date", "Title", "Press", "Link", "Query"]]
-
-            if save_df.empty:
-                save_df = pd.DataFrame(columns=["Date", "Title", "Press", "Link", "Query"])
-
-            sheet_name = category[:31]
-            save_df.to_excel(writer, sheet_name=sheet_name, index=False)
-
-    wb = load_workbook(file_path)
-
-    for ws in wb.worksheets:
-        style_worksheet(ws)
-
-    wb.save(file_path)
-
-    print()
-    print(f"File: {file_name}")
-    print(f"Total: {after_cnt}건")
-    for category in query_dict.keys():
-        cnt = len(web_df[web_df["Category"] == category])
-        print(f"- {category}: {cnt}건")
-    print(f"Removed: {stats['removed']}건")
-    print()
-
-    sleep(2)
-    os.startfile(file_path)
-
-
-crawling_results = crawl(query)
-
-makefile(crawling_results, query)
+if __name__ == "__main__":
+    sys.exit(main())
