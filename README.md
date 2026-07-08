@@ -1,33 +1,34 @@
-# FICC News Crawler
+# FICC News Crawler (NewsCrawlerMB)
 
-네이버 뉴스 검색 API를 활용해 FICC 트레이딩 관점의 뉴스를 수집하고, 중복·노이즈를 제거한 뒤 카테고리별 엑셀 워크시트로 저장하는 자동화 도구다.
-
-일반적인 데일리 매크로 뉴스 정리보다, 시장에 이미 널리 알려진 헤드라인이 아닌 발행, 차환, 조달, 헤지, 유동성, 담보, 대체투자, 부동산 PF 등 FICC 비즈니스와 직접 연결되는 재료를 사전에 확인하는 데 목적이 있다.
+네이버 뉴스 API로 FICC 관련 뉴스를 수집하고, 중요 기사를 선별·AI 요약한 뒤 **텔레그램**으로 전송하는 자동화 도구입니다.
 
 ---
 
 ## 프로젝트 구조
 
 ```
-NewsCrawler/
-├── README.md
-├── .gitignore
-└── NewsCrawler/
-    ├── main.py           # 크롤링, 엑셀 저장, 실행 진입점
-    ├── dedupe.py         # 설정, 키워드 필터, 중복 제거 로직
-    ├── run_daily.bat     # Windows 작업 스케줄러용 실행 스크립트
-    ├── .env.example      # 환경변수 템플릿
-    └── json/
-        ├── query.json    # 카테고리별 검색 키워드
-        └── press.json    # 언론사 도메인 → 언론사명 매핑
+NewsCrawlerMB/
+└── NewsCrawlerMB/
+    ├── main.py                  # 파이프라인 진입점 (CLI)
+    ├── config.py                # 중앙 설정
+    ├── crawler.py               # 네이버 API 크롤링
+    ├── filter.py                # lookback, 중복 제거
+    ├── scorer.py                # 중요도 점수, Top N 선별
+    ├── summarizer.py            # OpenAI 100자 요약
+    ├── formatter.py             # 텔레그램 메시지 포맷
+    ├── telegram_sender.py       # 텔레그램 Bot API 전송
+    ├── test_telegram.py         # 텔레그램 전송 테스트
+    ├── test_formatter.py        # 포맷터 테스트
+    ├── run_daily.bat            # Windows 스케줄러용 배치
+    ├── requirements.txt
+    ├── .env.example
+    ├── json/
+    │   ├── query.json           # 카테고리별 검색 키워드
+    │   └── press.json           # 언론사 도메인 화이트리스트
+    └── logs/
+        ├── run_YYYYMMDD.log
+        └── telegram_failed_YYYYMMDD_HHMMSS.txt
 ```
-
-| 파일 | 역할 |
-|------|------|
-| `main.py` | 네이버 API 크롤링, 엑셀 생성·서식 적용 |
-| `dedupe.py` | 날짜 계산, API 설정, 키워드 제외, 중복 제거 |
-| `json/query.json` | 수집 카테고리와 검색 키워드 정의 |
-| `json/press.json` | 허용 언론사 도메인 화이트리스트 |
 
 ---
 
@@ -36,234 +37,136 @@ NewsCrawler/
 ### 1. 의존성 설치
 
 ```bash
-cd NewsCrawler
+cd NewsCrawlerMB\NewsCrawlerMB
 python -m venv .venv
-.venv\Scripts\activate        # Windows
-pip install python-dotenv pandas openpyxl
+.venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
 ### 2. 환경변수 설정
 
-`.env.example`을 복사해 `.env`를 만들고 값을 입력한다.
+`.env.example`을 복사해 프로젝트 루트에 `.env`를 만들고 값을 입력합니다.
 
 ```env
-NAVER_CLIENT_ID=여기입력
-NAVER_CLIENT_SECRET=여기입력
-JSON_DIR=여기입력          # json/ 폴더 절대 경로
-OUTPUT_DIR=여기입력        # 엑셀 저장 경로
+NAVER_CLIENT_ID=your_client_id
+NAVER_CLIENT_SECRET=your_client_secret
+JSON_DIR=C:\path\to\NewsCrawlerMB\NewsCrawlerMB\json
+
+OPENAI_API_KEY=your_openai_key
+
+TELEGRAM_BOT_TOKEN=your_bot_token
+TELEGRAM_CHAT_ID=your_chat_id
 ```
+
+`JSON_DIR`을 비워 두면 프로젝트 루트의 `json/` 폴더를 자동으로 사용합니다.
 
 ### 3. 실행
 
 ```bash
-python main.py
+python main.py                  # 기본: 텔레그램 전송
+python main.py --dry-run        # 메시지 콘솔 출력만
+python main.py --no-telegram    # 텔레그램 전송 없이 실행 (로그만)
 ```
 
-또는 Windows 작업 스케줄러에서 `run_daily.bat`을 등록해 매일 오전 5시 등 원하는 시각에 자동 실행할 수 있다.
-
 ---
 
-## 수집 범위
+## 텔레그램 봇 설정
 
-수집 대상은 `json/query.json`에 정의된 카테고리와 키워드로 결정된다. 각 카테고리 키는 엑셀 워크시트명으로 사용된다.
+### 1. 봇 생성
 
-현재 카테고리:
+1. 텔레그램에서 [@BotFather](https://t.me/BotFather) 검색
+2. `/newbot` 입력 후 봇 이름·username 설정
+3. 발급된 **Bot Token**을 `TELEGRAM_BOT_TOKEN`에 저장
 
-| 카테고리 | 설명 |
-|----------|------|
-| `Rates` | 금리, 국채, IRS, 커브 등 |
-| `Credit` | 회사채, 크레딧 스프레드, ABCP 등 |
-| `FX` | 환율, FX 스왑, NDF, 환헤지 등 |
-| `Commodities` | 원유, 탄소배출권 등 |
-| `Alternative` | 부동산 PF, 브릿지론, NPL, 펀드 환매 등 |
-| `BOK_Risk` | 가계대출, DSR, PF 연체, 외환당국 등 |
-| `Financial_AX` | 금융권 AI·AX 관련 |
+### 2. Chat ID 확인
 
-키워드 추가·삭제는 `json/query.json`을 직접 수정하면 된다.
-
----
-
-## 전체 실행 흐름
+1. 생성한 봇과 대화를 시작 (`/start` 전송)
+2. 브라우저에서 아래 URL 접속:
 
 ```
-crawl()                    크롤링 (전체 키워드 순회)
-    ↓
-process_articles()         후처리 (전체 DataFrame 대상)
-    ├─ filter_by_keywords()   제목 키워드 제외
-    └─ dedupe_articles()      URL·제목 유사도 중복 제거
-    ↓
-makefile()                 카테고리별 엑셀 시트 저장
+https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates
 ```
 
-1. 환경변수에서 네이버 API 인증 정보와 경로를 불러온다.
-2. 수집 대상 날짜를 계산한다.
-3. `press.json`, `query.json`을 불러온다.
-4. 카테고리별 키워드를 순차 조회하며 네이버 뉴스 API를 호출한다.
-5. 발행일이 수집 기간에 포함되고, 원문 도메인이 `press.json`에 등록된 기사만 수집한다.
-6. 수집된 전체 기사에 `process_articles()`를 적용한다.
-7. 카테고리별 워크시트로 엑셀을 저장하고 서식을 적용한다.
-8. 완료 후 결과 파일을 자동으로 연다.
+3. 응답 JSON의 `message.chat.id` 값을 `TELEGRAM_CHAT_ID`에 저장
 
-중복 제거는 크롤링 단계가 아니라 저장 직전에 수행된다. 이는 중복 후보 중 연합인포맥스 등 우선 언론사 기사를 남기기 위한 구조다.
+4. 생성 완료: FICCNewsCrawler
 
----
+### 3. 전송 테스트
 
-## 날짜 처리 로직
-
-기본 수집 대상은 **전일** 기사다.
-
-| 전일 요일 | 수집 기간 |
-|-----------|-----------|
-| 월~금 | 전일 하루 |
-| 토요일 | 금요일 ~ 토요일 |
-| 일요일 | 금요일 ~ 일요일 |
-
-주말 동안 누적된 시장 관련 뉴스를 다음 영업일에 함께 확인하기 위한 목적이다.
-
----
-
-## 언론사 필터링
-
-크롤러는 `json/press.json`에 등록된 도메인의 기사만 저장한다.
-
-네이버 API 결과에서 `originallink`(없으면 `link`)의 도메인을 추출하고, `www.` 접두사를 제거한 뒤 매핑 파일과 대조한다. 등록되지 않은 도메인은 제외된다.
-
----
-
-## 카테고리 분류
-
-기사는 **검색에 사용된 키워드가 속한 카테고리**로 분류된다. 기사 본문을 자동 분류하는 방식이 아니다.
-
-동일 기사가 여러 카테고리의 키워드에서 수집될 수 있으나, 전체 기준 중복 제거 후에는 대표 기사 **하나**만 남는다. 남은 기사의 `Category` 값에 따라 해당 워크시트에만 표시된다.
-
----
-
-## 키워드 제외 필터
-
-`dedupe.py`의 `EXCLUDE_KEYWORDS`에 정의된 문자열이 제목에 포함된 기사는 중복 제거 전에 삭제된다.
-
-```python
-EXCLUDE_KEYWORDS: list[str] = [
-    "칼럼",
-]
+```bash
+python test_telegram.py
 ```
 
-`filter_by_keywords()` 함수에 `keywords` 인자를 직접 넘겨 일시적으로 다른 목록을 사용할 수도 있다.
+---
+
+## 파이프라인
+
+```
+크롤링 → 26시간 필터 → 점수 계산 → 중복 제거
+  → 카테고리당 Top 3 (min_score 55) → 전체 21건 상한
+  → OpenAI 100자 요약 → 메시지 포맷 → 텔레그램 2통 전송
+```
+
+### 메시지 템플릿
+
+```
+[YYYY-MM-DD] FICC 뉴스
+
+[채권/금리]
+https://news.einfomax.co.kr/news/articleView.html?idxno=4423971
+미·이란 군사 충돌 격화에 코스피 4.5% 폭락…매도 사이드카 발동
+- 요약: 초장기 금리 상승에 커브 스티프닝 압력 확대, 장기물 수급 부담 부각
+```
+
+- plain text 전송 (`parse_mode` 미사용)
+- 3500자 기준 분할, 최대 2통
+- 기사 block 단위로 분할 (중간 절단 방지)
 
 ---
 
-## 중복 제거 기본 구조
+## Windows 작업 스케줄러 등록
 
-중복 제거는 **카테고리·발행일 구분 없이 전체 기사**를 대상으로 한다.
+1. **작업 스케줄러** 실행 → **기본 작업 만들기**
+2. 이름: `FICC News Telegram`
+3. 트리거: **매일** 오전 **05:00**
+4. 동작: **프로그램 시작**
+   - 프로그램: `C:\path\to\NewsCrawlerMB\NewsCrawlerMB\run_daily.bat`
+   - 시작 위치: `C:\path\to\NewsCrawlerMB\NewsCrawlerMB`
+5. 완료
 
-처리 순서:
-
-1. 언론사 우선순위(`_PressRank`)와 발행일(`Date` 내림차순) 기준으로 정렬한다.
-2. URL을 정규화해 동일 URL 기사를 먼저 제거한다.
-3. 정렬 순서대로 제목 유사도를 비교해 유사 기사를 제거한다.
-4. 대표 기사는 **언론사 우선순위가 높은 기사**로 선택한다.
-5. 같은 우선순위에서는 **더 최신 기사**를 우선한다.
-
-### 언론사 우선순위 (`PRESS_PRIORITY`)
-
-| 순위 | 언론사 |
-|------|--------|
-| 0 | 연합인포맥스 |
-| 1 | 한국경제 |
-| 2 | 매일경제 |
-| 3 | 이데일리 |
-| 4 | 머니투데이 |
-| 99 | 기타 (미등록 언론사) |
-
-### URL 중복 제거
-
-원문 링크에서 도메인과 경로만 남기고 쿼리스트링을 제거한다. 정규화된 URL이 같으면 같은 기사로 판단한다. URL이 비어 있으면 임시 고유 키를 부여해 오제거를 방지한다.
-
-### 제목 정규화
-
-제목 유사도 계산 전에 다음 처리를 수행한다.
-
-- 유니코드 정규화, HTML 엔티티·태그 제거
-- 국가 약칭 통일 (美 → 미국 등)
-- FICC 관련 표현 통일 (원/달러 → 원달러 등)
-- 속보·단독·종합 라벨, 괄호 안 표현 제거
-- 특수문자 제거, 소문자 변환
-
-### 유사도 계산
-
-두 가지 기준을 함께 사용하며, **하나라도** 임계값 이상이면 유사 기사로 판단한다.
-
-| 파라미터 | 기본값 | 설명 |
-|----------|--------|------|
-| `SEQ_THRESHOLD` | 0.86 | 문자 배열 유사도 (`SequenceMatcher`) |
-| `JACCARD_THRESHOLD` | 0.75 | 단어 겹침 비율 (Jaccard) |
-
-### 방향성 반대 단어 처리 (`OPPOSITE_PAIRS`)
-
-금리·환율 등에서 제목이 비슷해도 방향이 반대면 별도 기사로 본다. 예: 상승/하락, 강세/약세, 급등/급락 등. 이 규칙은 유사도 점수보다 우선 적용된다.
+로그는 `logs/run_YYYYMMDD.log`에 저장됩니다.
 
 ---
 
-## 엑셀 저장
+## 테스트
 
-파일명: `[{end_date}] FICC_News.xlsx` (예: `[2026-07-07] FICC_News.xlsx`)
-
-각 워크시트 컬럼:
-
-| 컬럼 | 설명 |
-|------|------|
-| Date | 발행일시 (`YYYY-MM-DD HH:MM`) |
-| Title | 기사 제목 |
-| Press | 언론사명 |
-| Link | 원문 URL |
-| Query | 수집에 사용된 검색 키워드 |
-
-헤더 고정, 자동 필터, 열 너비·테두리 서식이 적용된다.
+```bash
+python test_formatter.py        # 포맷터 결과 확인
+python main.py --dry-run        # 전체 파이프라인 (전송 없음)
+python test_telegram.py         # 텔레그램 1통 테스트 전송
+```
 
 ---
 
-## 파라미터 조정
+## 장애 대응
 
-| 항목 | 위치 | 용도 |
-|------|------|------|
-| `SEQ_THRESHOLD`, `JACCARD_THRESHOLD` | `dedupe.py` | 중복 제거 강도 |
-| `PRESS_PRIORITY` | `dedupe.py` | 대표 기사 언론사 선택 |
-| `EXCLUDE_KEYWORDS` | `dedupe.py` | 제목 키워드 제외 |
-| `OPPOSITE_PAIRS` | `dedupe.py` | 방향성 반대 예외 |
-| 검색 키워드 | `json/query.json` | 수집 범위·노이즈 조정 |
-| 언론사 목록 | `json/press.json` | 허용 출처 관리 |
-| `display`, `start`, `end` | `dedupe.py` | API 페이지당 건수·최대 조회 범위 |
-
-중복이 과도하게 제거되면 임계값을 **높이고**, 중복이 많이 남으면 **낮춘다**.
+| 증상 | 확인 위치 |
+|------|----------|
+| 배치 실행 실패 | `logs/run_YYYYMMDD.log` |
+| 텔레그램 전송 실패 | 콘솔 로그 + `logs/telegram_failed_*.txt` |
+| 요약 실패 | description fallback 자동 적용 (콘솔 로그) |
+| 기사 0건 | NAVER API 키, lookback 26시간, press.json 확인 |
 
 ---
 
-## 현재 방식의 한계
+## 설정 (`config.py`)
 
-- 중복 제거는 **기사 제목** 중심으로 작동한다. 본문이나 API 요약문은 비교하지 않는다.
-- 제목이 다르지만 내용이 같은 기사는 완전히 제거하지 못할 수 있다.
-- 제목이 비슷하지만 세부 내용이 다른 기사가 제거될 가능성도 있다.
-
-임베딩 없이 매일 빠르게 실행할 수 있으며, URL 중복·문자 유사도·단어 겹침·방향성 예외·언론사 우선순위를 조합해 실무 검토 부담을 줄이는 데 초점을 둔다.
-
----
-
-## 운영 시 점검 항목
-
-- `.env` 환경변수 정상 로드 여부
-- 네이버 API 일일 호출 한도
-- `press.json` 도메인 매핑 누락 여부
-- `query.json` 키워드별 노이즈 수준
-- `EXCLUDE_KEYWORDS` 적정성
-- 중복 제거 임계값 적정성
-- `OPPOSITE_PAIRS` 추가 필요 여부
-- 카테고리별 기사 수 편중 여부
-
----
-
-## 개선 방향
-
-- 네이버 API 요약문을 유사도 계산에 추가
-- 제거된 중복·키워드 제외 기사 로그 저장
-- 대표 기사와 제거 기사 간 매칭 결과 저장
-- `press.json`에 없는 도메인 자동 로그화
+| 키 | 기본값 | 설명 |
+|----|--------|------|
+| `lookback_hours` | 26 | 수집 시간 범위 |
+| `category_max_items` | 3 | 카테고리당 최대 기사 |
+| `total_max_items` | 21 | 전체 최대 기사 |
+| `min_score` | 55 | 최소 중요도 점수 |
+| `summary_max_chars` | 100 | AI 요약 글자 수 |
+| `telegram_max_chars` | 3500 | 메시지 분할 기준 |
+| `telegram_max_messages` | 2 | 최대 전송 통수 |
