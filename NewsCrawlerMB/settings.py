@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def _env_str(key: str, default: str = "") -> str:
+    return (os.getenv(key) or default).strip()
+
+
+def _env_float(key: str, default: float) -> float:
+    raw = _env_str(key)
+    return float(raw) if raw else default
+
+
+def _env_int(key: str, default: int) -> int:
+    raw = _env_str(key)
+    return int(raw) if raw else default
+
+
+def _env_bool(key: str, default: bool) -> bool:
+    raw = _env_str(key).lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    search_date: str
+    config_dir: Path
+    results_dir: Path
+    logs_dir: Path
+
+    title_sequence_threshold: float
+    title_jaccard_threshold: float
+    min_body_length_for_dedupe: int
+
+    body_tfidf_analyzer: str
+    body_tfidf_ngram_min: int
+    body_tfidf_ngram_max: int
+    body_tfidf_max_features: int
+    body_tfidf_min_df: int
+    body_tfidf_cosine_threshold: float
+    body_nearest_neighbors: int
+
+    category_top_n: int
+    max_summary_articles: int
+    summary_sentence_count: int
+    summary_max_chars: int
+
+    openai_model: str
+    openai_timeout: int
+    openai_temperature: float
+
+    max_sort_titles_per_category: int
+    max_title_chars_for_ai: int
+    max_body_chars_for_ai: int
+    max_ai_input_chars_per_request: int
+
+    ai_sort_max_output_tokens: int
+    ai_summary_max_output_tokens: int
+
+    max_daily_ai_calls: int
+    max_daily_ai_input_chars: int
+    max_daily_ai_output_tokens: int
+
+    fallback_summary_max_chars: int
+
+    telegram_max_chars: int
+    request_delay: float
+
+    naver_client_id: str
+    naver_client_secret: str
+    naver_display: int
+    naver_start: int
+    naver_end: int
+    naver_sleep_sec: float
+
+    openai_api_key: str
+    telegram_bot_token: str
+    telegram_chat_id: str
+
+    disable_web_page_preview: bool
+
+
+def load_env() -> None:
+    load_dotenv(BASE_DIR / ".env", override=True)
+
+
+def load_settings() -> Settings:
+    load_env()
+    search_date = _env_str("SEARCH_DATE") or date.today().isoformat()
+
+    return Settings(
+        search_date=search_date,
+        config_dir=Path(_env_str("CONFIG_DIR") or str(BASE_DIR / "config")),
+        results_dir=Path(_env_str("RESULTS_DIR") or str(BASE_DIR / "results")),
+        logs_dir=Path(_env_str("LOGS_DIR") or str(BASE_DIR / "logs")),
+        title_sequence_threshold=_env_float("TITLE_SEQUENCE_THRESHOLD", 0.8),
+        title_jaccard_threshold=_env_float("TITLE_JACCARD_THRESHOLD", 0.6),
+        min_body_length_for_dedupe=_env_int("MIN_BODY_LENGTH_FOR_DEDUPE", 300),
+        body_tfidf_analyzer=_env_str("BODY_TFIDF_ANALYZER", "char"),
+        body_tfidf_ngram_min=_env_int("BODY_TFIDF_NGRAM_MIN", 3),
+        body_tfidf_ngram_max=_env_int("BODY_TFIDF_NGRAM_MAX", 5),
+        body_tfidf_max_features=_env_int("BODY_TFIDF_MAX_FEATURES", 50000),
+        body_tfidf_min_df=_env_int("BODY_TFIDF_MIN_DF", 2),
+        body_tfidf_cosine_threshold=_env_float("BODY_TFIDF_COSINE_THRESHOLD", 0.88),
+        body_nearest_neighbors=_env_int("BODY_NEAREST_NEIGHBORS", 10),
+        category_top_n=_env_int("CATEGORY_TOP_N", 3),
+        max_summary_articles=_env_int("MAX_SUMMARY_ARTICLES", 21),
+        summary_sentence_count=_env_int("SUMMARY_SENTENCE_COUNT", 3),
+        summary_max_chars=_env_int("SUMMARY_MAX_CHARS", 50),
+        openai_model=_env_str("OPENAI_MODEL", "gpt-4o-mini"),
+        openai_timeout=_env_int("OPENAI_TIMEOUT", 30),
+        openai_temperature=_env_float("OPENAI_TEMPERATURE", 0.1),
+        max_sort_titles_per_category=_env_int("MAX_SORT_TITLES_PER_CATEGORY", 80),
+        max_title_chars_for_ai=_env_int("MAX_TITLE_CHARS_FOR_AI", 120),
+        max_body_chars_for_ai=_env_int("MAX_BODY_CHARS_FOR_AI", 7000),
+        max_ai_input_chars_per_request=_env_int("MAX_AI_INPUT_CHARS_PER_REQUEST", 15000),
+        ai_sort_max_output_tokens=_env_int("AI_SORT_MAX_OUTPUT_TOKENS", 2500),
+        ai_summary_max_output_tokens=_env_int("AI_SUMMARY_MAX_OUTPUT_TOKENS", 300),
+        max_daily_ai_calls=_env_int("MAX_DAILY_AI_CALLS", 40),
+        max_daily_ai_input_chars=_env_int("MAX_DAILY_AI_INPUT_CHARS", 250000),
+        max_daily_ai_output_tokens=_env_int("MAX_DAILY_AI_OUTPUT_TOKENS", 30000),
+        fallback_summary_max_chars=_env_int("FALLBACK_SUMMARY_MAX_CHARS", 300),
+        telegram_max_chars=_env_int("TELEGRAM_MAX_CHARS", 4000),
+        request_delay=_env_float("REQUEST_DELAY", 0.3),
+        naver_client_id=_env_str("NAVER_CLIENT_ID"),
+        naver_client_secret=_env_str("NAVER_CLIENT_SECRET"),
+        naver_display=_env_int("NAVER_DISPLAY", 10),
+        naver_start=_env_int("NAVER_START", 1),
+        naver_end=_env_int("NAVER_END", 100),
+        naver_sleep_sec=_env_float("NAVER_SLEEP_SEC", 0.1),
+        openai_api_key=_env_str("OPENAI_API_KEY"),
+        telegram_bot_token=_env_str("TELEGRAM_BOT_TOKEN"),
+        telegram_chat_id=_env_str("TELEGRAM_CHAT_ID"),
+        disable_web_page_preview=_env_bool("DISABLE_WEB_PAGE_PREVIEW", True),
+    )
+
+
+def results_day_dir(settings: Settings) -> Path:
+    return settings.results_dir / settings.search_date

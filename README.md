@@ -1,6 +1,6 @@
 # FICC News Crawler (NewsCrawlerMB)
 
-네이버 뉴스 API로 FICC 관련 뉴스를 수집하고, 중요 기사를 선별·AI 요약한 뒤 **텔레그램**으로 전송하는 자동화 도구입니다.
+증권사 FICC 트레이딩 데스크 관점에서 **중장기 트레이딩 재료**와 **비즈니스 인사이트**를 데일리 모니터링하는 뉴스 파이프라인입니다. 당장 화제가 된 뉴스만 추적하는 것이 아니라, 평소 조용한 이슈를 꾸준히 수집해 시장 화두로 부상했을 때 빠르게 대응할 수 있도록 설계했습니다.
 
 ---
 
@@ -9,25 +9,42 @@
 ```
 NewsCrawlerMB/
 └── NewsCrawlerMB/
-    ├── main.py                  # 파이프라인 진입점 (CLI)
-    ├── config.py                # 중앙 설정
-    ├── crawler.py               # 네이버 API 크롤링
-    ├── filter.py                # lookback, 중복 제거
-    ├── scorer.py                # 중요도 점수, Top N 선별
-    ├── summarizer.py            # OpenAI 100자 요약
-    ├── formatter.py             # 텔레그램 메시지 포맷
-    ├── telegram_sender.py       # 텔레그램 Bot API 전송
-    ├── test_telegram.py         # 텔레그램 전송 테스트
-    ├── test_formatter.py        # 포맷터 테스트
-    ├── run_daily.bat            # Windows 스케줄러용 배치
+    ├── main.py                 # 전체 파이프라인 오케스트레이션
+    ├── settings.py             # .env 기반 실행 설정
+    ├── models.py               # Article 데이터 모델
+    ├── logger.py               # 단계별 로깅 (콘솔 + 파일)
+    ├── storage.py              # results JSON 저장
+    ├── prompts.py              # AI 정렬/요약 프롬프트
+    ├── ai_client.py            # OpenAI 호출 + 일일 예산 제어
+    ├── search.py                 # Step 1 검색
+    ├── hard_filter.py          # Step 2 하드필터
+    ├── body_dedupe.py          # Step 5 TF-IDF 본문 중복 제거
+    ├── body_fetcher.py         # Step 4 원문 추출
+    ├── ai_sort.py              # Step 6 AI 정렬
+    ├── scoring.py              # Step 7/8 점수 부여
+    ├── top_select.py           # Step 9 Top3 선정
+    ├── ai_summary.py           # Step 10 AI 요약
+    ├── formatter.py            # Step 11 메시지 포맷
+    ├── telegram_sender.py      # 텔레그램 전송
+    ├── run_daily.bat           # Windows 스케줄러용
     ├── requirements.txt
     ├── .env.example
-    ├── json/
-    │   ├── query.json           # 카테고리별 검색 키워드
-    │   └── press.json           # 언론사 도메인 화이트리스트
-    └── logs/
-        ├── run_YYYYMMDD.log
-        └── telegram_failed_YYYYMMDD_HHMMSS.txt
+    ├── config/
+    │   ├── query.json          # 카테고리별 검색 키워드
+    │   ├── press.json          # 허용 언론사 도메인
+    │   ├── priority_press.json # 언론사 가점
+    │   └── noise_keyword.json  # 제목 노이즈 키워드
+    ├── logs/
+    │   └── log_YYYY-MM-DD.txt
+    ├── results/
+    │   └── YYYY-MM-DD/
+    │       ├── 01_search_raw.json
+    │       ├── ...
+    │       ├── 11_telegram_payload.json
+    │       └── ai_usage.json
+    └── tests/
+        ├── test_formatter.py
+        └── test_telegram.py
 ```
 
 ---
@@ -45,105 +62,174 @@ pip install -r requirements.txt
 
 ### 2. 환경변수 설정
 
-`.env.example`을 복사해 프로젝트 루트에 `.env`를 만들고 값을 입력합니다.
+`.env.example`을 복사해 `.env`를 만들고 값을 입력합니다.
 
-```env
-NAVER_CLIENT_ID=your_client_id
-NAVER_CLIENT_SECRET=your_client_secret
-JSON_DIR=C:\path\to\NewsCrawlerMB\NewsCrawlerMB\json
-
-OPENAI_API_KEY=your_openai_key
-
-TELEGRAM_BOT_TOKEN=your_bot_token
-TELEGRAM_CHAT_ID=your_chat_id
+```bash
+copy .env.example .env
 ```
 
-`JSON_DIR`을 비워 두면 프로젝트 루트의 `json/` 폴더를 자동으로 사용합니다.
+필수 항목: `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 
 ### 3. 실행
 
 ```bash
-python main.py                  # 기본: 텔레그램 전송
+python main.py                  # 기본 실행 (텔레그램 전송)
 python main.py --dry-run        # 메시지 콘솔 출력만
-python main.py --no-telegram    # 텔레그램 전송 없이 실행 (로그만)
+python main.py --no-telegram    # 텔레그램 전송 스킵
+python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5부터 재개
 ```
 
 ---
 
-## 텔레그램 봇 설정
+## 파이프라인 (11단계)
 
-### 1. 봇 생성
+`main.py`가 아래 순서로 오케스트레이션합니다.
 
-1. 텔레그램에서 [@BotFather](https://t.me/BotFather) 검색
-2. `/newbot` 입력 후 봇 이름·username 설정
-3. 발급된 **Bot Token**을 `TELEGRAM_BOT_TOKEN`에 저장
+| Step | 모듈 | 설명 |
+|------|------|------|
+| 1 | `search.py` | `config/query.json` 키워드로 네이버 뉴스 검색. description 미저장, 링크 1차 중복 제거 |
+| 2 | `hard_filter.py` | 허용 언론사, 노이즈 키워드, 빈 제목/링크, 광고·포토·영상 기사 제거 |
+| 3 | `dedupe.py` | 제목 기준 SequenceMatcher + Jaccard 중복 제거 |
+| 4 | `body_fetcher.py` | trafilatura 원문 추출 (`failed` / `low quality` 표시) |
+| 5 | `body_dedupe.py` | SHA256 exact hash → char n-gram TF-IDF + NearestNeighbors 중복 제거 |
+| 6 | `ai_sort.py` | 카테고리별 batch AI 정렬 (제목만 전달) |
+| 7 | `scoring.py` | AI rank 역순 기본 점수 부여 |
+| 8 | `scoring.py` | priority press 가점 합산 및 재정렬 |
+| 9 | `top_select.py` | 카테고리별 Top 3 선정 (최대 21건) |
+| 10 | `ai_summary.py` | AI 3문장 요약 (실패 시 1문장 fallback 또는 `[]`) |
+| 11 | `formatter.py` + `telegram_sender.py` | 텔레그램 메시지 생성 및 전송 |
 
-### 2. Chat ID 확인
+### 설계 원칙
 
-1. 생성한 봇과 대화를 시작 (`/start` 전송)
-2. 브라우저에서 아래 URL 접속:
+- **AI 호출은 Step 6, 10에서만** 발생합니다.
+- AI 정렬: 카테고리당 최대 1회 batch 호출 (기사 1건이면 AI 미호출, rank=1)
+- AI 요약: Top3 선정 후 최대 21건만, 기사당 1회 호출 (실패 시 재시도 없음)
+- 일일 AI 예산: `MAX_DAILY_AI_CALLS`, `MAX_DAILY_AI_INPUT_CHARS`, `MAX_DAILY_AI_OUTPUT_TOKENS`
+- 쿼리/기사/AI 요청 실패가 전체 실행을 중단하지 않습니다.
 
+---
+
+## 로그 및 중간 결과
+
+### 로그 (`logs/log_YYYY-MM-DD.txt`)
+
+각 단계별로 입력/출력/제거/오류 건수와 주요 예외를 기록합니다. 콘솔에도 동일하게 출력됩니다.
+
+### 결과 JSON (`results/YYYY-MM-DD/`)
+
+단계별 스냅샷이 저장됩니다.
+
+```text
+01_search_raw.json
+02_hard_filtered.json
+03_title_deduped.json
+04_article_text_saved.json
+05_body_deduped.json
+06_ai_sorted.json
+07_scored.json
+08_bonus_scored.json
+09_top3_selected.json
+10_ai_summarized.json
+11_telegram_payload.json
+ai_usage.json
 ```
-https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates
-```
 
-3. 응답 JSON의 `message.chat.id` 값을 `TELEGRAM_CHAT_ID`에 저장
+### Article 필드
 
-4. 생성 완료: FICCNewsCrawler
-
-### 3. 전송 테스트
-
-```bash
-python test_telegram.py
+```json
+{
+  "article_id": "A001",
+  "date": "2026-07-10",
+  "category": "채권/금리",
+  "query": "KTB 금리",
+  "title": "...",
+  "press": "...",
+  "source_domain": "...",
+  "link": "...",
+  "title_seq_score": null,
+  "title_jacc_score": null,
+  "body_seq_score": null,
+  "body_jacc_score": null,
+  "ai_rank": null,
+  "base_score": null,
+  "bonus_score": null,
+  "final_score": null,
+  "body": null,
+  "ai_summary": [],
+  "body_hash": null,
+  "body_tfidf_score": null,
+  "duplicate_of": null,
+  "drop": false,
+  "drop_reason": null
+}
 ```
 
 ---
 
-## 파이프라인
+## 텔레그램 메시지 형식
 
-```
-크롤링 → 26시간 필터 → 점수 계산 → 중복 제거
-  → 카테고리당 Top 3 (min_score 55) → 전체 21건 상한
-  → OpenAI 100자 요약 → 메시지 포맷 → 텔레그램 2통 전송
-```
-
-### 메시지 템플릿
-
-```
-[YYYY-MM-DD] FICC 뉴스
+```text
+[2026-07-10] FICC 인사이트
 
 [채권/금리]
-https://news.einfomax.co.kr/news/articleView.html?idxno=4423971
-미·이란 군사 충돌 격화에 코스피 4.5% 폭락…매도 사이드카 발동
-- 요약: 초장기 금리 상승에 커브 스티프닝 압력 확대, 장기물 수급 부담 부각
+
+1. 제목
+- 핵심 1
+- 핵심 2
+- 핵심 3
+(링크)
+
+...
+
+2026-07-10 05:00 | FICC NewsCrawler 자동 전송
 ```
 
-- plain text 전송 (`parse_mode` 미사용)
-- 3500자 기준 분할, 최대 2통
-- 기사 block 단위로 분할 (중간 절단 방지)
+- 전체 4,000자 초과 시 **카테고리 단위**로 분할 전송
+- 헤더 `[날짜] FICC 인사이트`는 첫 메시지에만 1회
+- `ai_summary`가 `[]`인 기사는 제목과 링크만 출력
+- 기사가 없는 카테고리는 `[카테고리]` 헤더만 출력
 
 ---
 
-## Windows 작업 스케줄러 등록
+## 설정
 
-1. **작업 스케줄러** 실행 → **기본 작업 만들기**
+### `.env` — 실행 설정
+
+threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 `.env`에서 관리합니다. 전체 목록은 `.env.example`을 참고하세요.
+
+### `config/*.json` — 비즈니스 설정
+
+| 파일 | 용도 |
+|------|------|
+| `query.json` | 카테고리별 검색 키워드 |
+| `press.json` | 허용 언론사 도메인 → 언론사명 |
+| `priority_press.json` | 도메인별 가점 (1~5) |
+| `noise_keyword.json` | 제목 노이즈 키워드 |
+
+### `prompts.py` — AI 프롬프트
+
+FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다.
+
+---
+
+## Windows 작업 스케줄러
+
+1. **작업 스케줄러** → **기본 작업 만들기**
 2. 이름: `FICC News Telegram`
-3. 트리거: **매일** 오전 **05:00**
-4. 동작: **프로그램 시작**
-   - 프로그램: `C:\path\to\NewsCrawlerMB\NewsCrawlerMB\run_daily.bat`
-   - 시작 위치: `C:\path\to\NewsCrawlerMB\NewsCrawlerMB`
-5. 완료
+3. 트리거: 매일 오전 05:00
+4. 동작: `run_daily.bat` 실행
+5. 시작 위치: `NewsCrawlerMB\NewsCrawlerMB`
 
-로그는 `logs/run_YYYYMMDD.log`에 저장됩니다.
+로그는 `logs/log_YYYY-MM-DD.txt`에 자동 저장됩니다.
 
 ---
 
 ## 테스트
 
 ```bash
-python test_formatter.py        # 포맷터 결과 확인
-python main.py --dry-run        # 전체 파이프라인 (전송 없음)
-python test_telegram.py         # 텔레그램 1통 테스트 전송
+python tests/test_formatter.py    # 메시지 포맷 확인
+python main.py --dry-run          # 전체 파이프라인 (전송 없음)
+python tests/test_telegram.py     # 텔레그램 1통 테스트
 ```
 
 ---
@@ -152,21 +238,9 @@ python test_telegram.py         # 텔레그램 1통 테스트 전송
 
 | 증상 | 확인 위치 |
 |------|----------|
-| 배치 실행 실패 | `logs/run_YYYYMMDD.log` |
-| 텔레그램 전송 실패 | 콘솔 로그 + `logs/telegram_failed_*.txt` |
-| 요약 실패 | description fallback 자동 적용 (콘솔 로그) |
-| 기사 0건 | NAVER API 키, lookback 26시간, press.json 확인 |
-
----
-
-## 설정 (`config.py`)
-
-| 키 | 기본값 | 설명 |
-|----|--------|------|
-| `lookback_hours` | 26 | 수집 시간 범위 |
-| `category_max_items` | 3 | 카테고리당 최대 기사 |
-| `total_max_items` | 21 | 전체 최대 기사 |
-| `min_score` | 55 | 최소 중요도 점수 |
-| `summary_max_chars` | 100 | AI 요약 글자 수 |
-| `telegram_max_chars` | 3500 | 메시지 분할 기준 |
-| `telegram_max_messages` | 2 | 최대 전송 통수 |
+| 단계별 처리 건수 | `logs/log_YYYY-MM-DD.txt` |
+| 중간 데이터 | `results/YYYY-MM-DD/*.json` |
+| AI 사용량 | `results/YYYY-MM-DD/ai_usage.json` |
+| 텔레그램 실패 | 로그 + `logs/telegram_failed_*.txt` |
+| AI 요약 fallback | 로그 (`AI summary fallback`) |
+| 검색 0건 | NAVER API 키, `query.json` 확인 |

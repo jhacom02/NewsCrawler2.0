@@ -1,124 +1,153 @@
 from __future__ import annotations
 
-import html
-import re
+from datetime import datetime
 
-from config import CONFIG, Article
-
-REMOVE_TAG = re.compile(r"<.*?>")
-
-
-def clean_title(title: str) -> str:
-    t = html.unescape(title)
-    t = re.sub(REMOVE_TAG, "", t)
-    return t.strip()
+from models import Article
 
 
 def build_header(date_str: str) -> str:
-    return f"[{date_str}] FICC 뉴스"
+    return f"[{date_str}] FICC 인사이트"
+
+
+def build_footer(date_str: str) -> str:
+    time_part = datetime.now().strftime("%H:%M")
+    return f"{date_str} {time_part} | FICC NewsCrawler 자동 전송"
 
 
 def format_article_block(
-    category: str,
+    index: int,
     article: Article,
-    include_category_header: bool = True,
 ) -> str:
-    lines = []
-    if include_category_header:
-        lines.append(f"[{category}]")
+    lines = [f"{index}. {article.title.strip()}"]
 
-    lines.append(article.link)
-    lines.append(clean_title(article.title))
-    if article.summary:
-        lines.append(f"- 요약: {article.summary}")
+    if article.ai_summary:
+        for sentence in article.ai_summary:
+            lines.append(f"- {sentence}")
 
+    lines.append(f"({article.link})")
     return "\n".join(lines)
+
+
+def build_category_section(
+    category: str,
+    articles: list[Article],
+    start_index: int,
+) -> tuple[str, int]:
+    lines = [f"[{category}]", ""]
+    current_index = start_index
+
+    if not articles:
+        return "\n".join(lines).rstrip(), current_index
+
+    for article in articles:
+        lines.append(format_article_block(current_index, article))
+        lines.append("")
+        current_index += 1
+
+    return "\n".join(lines).rstrip(), current_index
 
 
 def group_by_category(
     articles: list[Article],
     category_order: list[str],
 ) -> dict[str, list[Article]]:
-    grouped: dict[str, list[Article]] = {cat: [] for cat in category_order}
+    grouped = {cat: [] for cat in category_order}
     for article in articles:
         if article.category in grouped:
             grouped[article.category].append(article)
     return grouped
 
 
-def build_blocks(
+def build_telegram_payload(
+    date_str: str,
     articles: list[Article],
     category_order: list[str],
-) -> list[str]:
+) -> dict:
     grouped = group_by_category(articles, category_order)
-    blocks: list[str] = []
+    sections: list[dict] = []
+    index = 1
 
     for category in category_order:
-        category_articles = grouped.get(category, [])
-        if not category_articles:
-            continue
+        section_text, index = build_category_section(category, grouped[category], index)
+        sections.append(
+            {
+                "category": category,
+                "article_count": len(grouped[category]),
+                "text": section_text,
+            }
+        )
 
-        for i, article in enumerate(category_articles):
-            blocks.append(
-                format_article_block(
-                    category,
-                    article,
-                    include_category_header=(i == 0),
-                )
-            )
-
-    return blocks
+    footer = build_footer(date_str)
+    return {
+        "date": date_str,
+        "header": build_header(date_str),
+        "footer": footer,
+        "sections": sections,
+        "articles": [a.to_dict() for a in articles],
+    }
 
 
 def build_messages(
     date_str: str,
     articles: list[Article],
     category_order: list[str],
-    max_chars: int | None = None,
-    max_messages: int | None = None,
+    max_chars: int,
 ) -> list[str]:
-    from telegram_sender import split_message_by_blocks
+    payload = build_telegram_payload(date_str, articles, category_order)
+    header = payload["header"]
+    footer = payload["footer"]
+    sections = payload["sections"]
 
-    char_limit = max_chars if max_chars is not None else CONFIG["telegram_max_chars"]
-    msg_limit = max_messages if max_messages is not None else CONFIG["telegram_max_messages"]
+    messages: list[str] = []
+    current_parts: list[str] = []
+    header_used = False
 
-    header = build_header(date_str)
-    blocks = build_blocks(articles, category_order)
+    def flush() -> None:
+        nonlocal current_parts, header_used
+        if not current_parts:
+            return
+        body = "\n\n".join(current_parts)
+        if not header_used:
+            text = f"{header}\n\n{body}\n\n{footer}"
+            header_used = True
+        else:
+            text = f"{body}\n\n{footer}"
+        messages.append(text)
+        current_parts = []
 
-    if not blocks:
-        return [header]
+    for section in sections:
+        section_text = section["text"]
+        candidate_parts = current_parts + ([section_text] if section_text else [])
+        candidate_body = "\n\n".join(candidate_parts)
+        prefix = header if not header_used else ""
+        candidate = f"{prefix}\n\n{candidate_body}\n\n{footer}" if prefix else f"{candidate_body}\n\n{footer}"
 
-    messages = split_message_by_blocks(header, blocks, max_chars=char_limit)
+        if current_parts and len(candidate) > max_chars:
+            flush()
+            candidate_parts = [section_text] if section_text else []
+            candidate_body = "\n\n".join(candidate_parts)
+            prefix = header if not header_used else ""
+            candidate = (
+                f"{prefix}\n\n{candidate_body}\n\n{footer}"
+                if prefix
+                else f"{candidate_body}\n\n{footer}"
+            )
 
-    if len(messages) > msg_limit:
-        print(
-            f"경고: 메시지 {len(messages)}통 → {msg_limit}통으로 제한 "
-            f"(카테고리 경계 분할 재조정)"
-        )
-        messages = _force_split(header, blocks, char_limit, msg_limit)
+        if len(candidate) > max_chars and section_text:
+            if current_parts:
+                flush()
+            messages.append(
+                f"{header}\n\n{section_text}\n\n{footer}" if not header_used else f"{section_text}\n\n{footer}"
+            )
+            header_used = True
+            continue
+
+        if section_text:
+            current_parts.append(section_text)
+
+    flush()
+
+    if not messages:
+        messages.append(f"{header}\n\n{footer}")
 
     return messages
-
-
-def _force_split(
-    header: str,
-    blocks: list[str],
-    max_chars: int,
-    max_messages: int,
-) -> list[str]:
-    from telegram_sender import split_message_by_blocks
-
-    if max_messages <= 1:
-        combined = header + "\n\n" + "\n\n".join(blocks)
-        return [combined[:max_chars]]
-
-    mid = len(blocks) // 2
-    first_blocks = blocks[:mid]
-    second_blocks = blocks[mid:]
-
-    msg1_parts = split_message_by_blocks(header, first_blocks, max_chars=max_chars)
-    msg2_header = header + " (계속)"
-    msg2_parts = split_message_by_blocks(msg2_header, second_blocks, max_chars=max_chars)
-
-    result = (msg1_parts + msg2_parts)[:max_messages]
-    return result
