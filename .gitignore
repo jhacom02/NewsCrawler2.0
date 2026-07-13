@@ -37,6 +37,7 @@ htmlcov/
 data/
 output/
 downloads/
+results/
 
 # Cursor
 .cursor/
