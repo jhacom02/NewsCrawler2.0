@@ -34,49 +34,40 @@ class AIBudgetTracker:
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
     total_tokens: int = 0
-    total_input_chars: int = 0
-    total_output_tokens_requested: int = 0
+    total_input_chars: int = 0  # 관측용 (하드 게이트 아님)
     requests: list[AIUsageRequest] = field(default_factory=list)
     budget_exceeded: bool = False
 
-    def can_call(self, input_chars: int, max_output_tokens: int) -> bool:
+    def can_call(self) -> bool:
+        """일일 호출 횟수·이미 초과 플래그만 사전 검사한다."""
         if self.budget_exceeded:
             return False
-        next_calls = self.total_ai_calls + 1
-        next_input = self.total_input_chars + input_chars
-        next_output = self.total_output_tokens_requested + max_output_tokens
-        if next_calls > self.settings.max_daily_ai_calls:
-            return False
-        if next_input > self.settings.max_daily_ai_input_chars:
-            return False
-        if next_output > self.settings.max_daily_ai_output_tokens:
-            return False
-        return True
+        return self.total_ai_calls + 1 <= self.settings.max_daily_ai_calls
 
     def log_budget_status(self) -> None:
         s = self.settings
         self.logger.info(
-            f"[AI Budget] call {self.total_ai_calls}/{s.max_daily_ai_calls}, "
-            f"input_chars {self.total_input_chars}/{s.max_daily_ai_input_chars}, "
-            f"output_tokens {self.total_output_tokens_requested}/{s.max_daily_ai_output_tokens}"
+            f"[AI Budget] calls {self.total_ai_calls}/{s.max_daily_ai_calls}, "
+            f"tokens {self.total_tokens}/{s.max_daily_ai_total_tokens}"
         )
 
     def mark_exceeded(self) -> None:
         if not self.budget_exceeded:
             self.budget_exceeded = True
-            self.logger.info("[AI Budget Exceeded] AI 토큰 한도 초과, fallback 반환")
+            self.logger.info("[AI Budget Exceeded] AI 일일 호출/토큰 한도 초과, fallback 반환")
 
     def record_request(self, req: AIUsageRequest) -> None:
         self.requests.append(req)
         self.total_ai_calls += 1
         self.total_input_chars += req.input_chars
-        self.total_output_tokens_requested += req.max_output_tokens
         if req.prompt_tokens is not None:
             self.total_prompt_tokens += req.prompt_tokens
         if req.completion_tokens is not None:
             self.total_completion_tokens += req.completion_tokens
         if req.total_tokens is not None:
             self.total_tokens += req.total_tokens
+            if self.total_tokens > self.settings.max_daily_ai_total_tokens:
+                self.mark_exceeded()
         self.log_budget_status()
 
     def save(self) -> None:
@@ -158,14 +149,14 @@ def chat_completion(
         return None, "missing_api_key"
 
     input_chars = len(system_prompt) + len(user_prompt)
-    if not tracker.can_call(input_chars, max_output_tokens):
-        tracker.mark_exceeded()
-        return None, "budget_exceeded"
-
     attempts = 2 if allow_retry else 1
     last_error = "unknown_error"
 
-    for attempt in range(attempts):
+    for _attempt in range(attempts):
+        if not tracker.can_call():
+            tracker.mark_exceeded()
+            return None, "budget_exceeded"
+
         try:
             response = requests.post(
                 "https://api.openai.com/v1/chat/completions",

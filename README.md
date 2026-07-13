@@ -104,7 +104,7 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 - **AI 호출은 Step 6, 10에서만** 발생합니다.
 - AI 정렬: 카테고리당 최대 1회 batch 호출 (기사 1건이면 AI 미호출, rank=1)
 - AI 요약: Top3 선정 후 최대 21건만, 기사당 1회 호출 (실패 시 재시도 없음)
-- 일일 AI 예산: `MAX_DAILY_AI_CALLS`, `MAX_DAILY_AI_INPUT_CHARS`, `MAX_DAILY_AI_OUTPUT_TOKENS`
+- 일일 AI 예산(최소 안전장치): `MAX_DAILY_AI_CALLS`(HTTP 시도 횟수), `MAX_DAILY_AI_TOTAL_TOKENS`(성공 응답의 실제 usage만 합산). 실패 요청은 호출 횟수만 차감하고 토큰 한도에는 영향 없음
 - 쿼리/기사/AI 요청 실패가 전체 실행을 중단하지 않습니다.
 
 ---

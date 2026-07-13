@@ -68,8 +68,7 @@ class Settings:
     ai_summary_max_output_tokens: int
 
     max_daily_ai_calls: int
-    max_daily_ai_input_chars: int
-    max_daily_ai_output_tokens: int
+    max_daily_ai_total_tokens: int
 
     fallback_summary_max_chars: int
 
@@ -127,8 +126,7 @@ def load_settings() -> Settings:
         ai_sort_max_output_tokens=_env_int("AI_SORT_MAX_OUTPUT_TOKENS", 2500),
         ai_summary_max_output_tokens=_env_int("AI_SUMMARY_MAX_OUTPUT_TOKENS", 300),
         max_daily_ai_calls=_env_int("MAX_DAILY_AI_CALLS", 40),
-        max_daily_ai_input_chars=_env_int("MAX_DAILY_AI_INPUT_CHARS", 250000),
-        max_daily_ai_output_tokens=_env_int("MAX_DAILY_AI_OUTPUT_TOKENS", 30000),
+        max_daily_ai_total_tokens=_env_int("MAX_DAILY_AI_TOTAL_TOKENS", 150000),
         fallback_summary_max_chars=_env_int("FALLBACK_SUMMARY_MAX_CHARS", 300),
         telegram_max_chars=_env_int("TELEGRAM_MAX_CHARS", 4000),
         request_delay=_env_float("REQUEST_DELAY", 0.3),

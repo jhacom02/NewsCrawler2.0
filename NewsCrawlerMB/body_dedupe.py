@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+import gc
 import hashlib
 import html
+import math
 import re
 import time
 import unicodedata
+import zlib
+from array import array
 from collections import defaultdict
 
 from logger import PipelineLogger
 from models import Article, count_active
 from settings import Settings
 from storage import load_json_config
+
+# 벡터화 입력만 제한 (원문 body는 이후 AI 요약용으로 유지)
+_TFIDF_TEXT_CAP = 2000
+# dense float32 row 상한 (설정값이 더 커도 메모리 보호를 위해 클램프)
+_MAX_FEATURES_CAP = 16384
 
 REMOVE_TAG = re.compile(r"<.*?>")
 EMAIL_PATTERN = re.compile(r"\S+@\S+")
@@ -96,6 +105,188 @@ def _is_invalid_body(body: str | None) -> bool:
     return body in {"failed", "low quality"}
 
 
+def _release_dropped_bodies(articles: list[Article]) -> None:
+    for article in articles:
+        if article.drop and article.body not in {None, "failed", "low quality"}:
+            article.body = None
+
+
+def _feature_index(token: str, n_features: int) -> int:
+    return zlib.adler32(token.encode("utf-8")) % n_features
+
+
+def _ngram_tf(
+    text: str,
+    analyzer: str,
+    n_min: int,
+    n_max: int,
+    n_features: int,
+) -> dict[int, float]:
+    tf: dict[int, float] = {}
+    if analyzer == "word":
+        tokens = text.split()
+        length = len(tokens)
+        for n in range(n_min, n_max + 1):
+            if length < n:
+                continue
+            for i in range(length - n + 1):
+                gram = " ".join(tokens[i : i + n])
+                idx = _feature_index(gram, n_features)
+                tf[idx] = tf.get(idx, 0.0) + 1.0
+        return tf
+
+    length = len(text)
+    for n in range(n_min, n_max + 1):
+        if length < n:
+            continue
+        for i in range(length - n + 1):
+            idx = _feature_index(text[i : i + n], n_features)
+            tf[idx] = tf.get(idx, 0.0) + 1.0
+    return tf
+
+
+def _vectorize_text_for_dedupe(body: str) -> str:
+    return normalize_body_for_dedupe(body)[:_TFIDF_TEXT_CAP]
+
+
+def _build_tfidf_vectors(
+    articles: list[Article],
+    settings: Settings,
+) -> list[dict[int, float]]:
+    """
+    sklearn/numpy 없이 char·word n-gram TF-IDF 벡터를 만든다.
+    문서 단위로 TF를 계산해 피크 메모리를 낮춘다.
+    """
+    n_docs = len(articles)
+    n_features = min(settings.body_tfidf_max_features, _MAX_FEATURES_CAP)
+    min_df = max(1, min(settings.body_tfidf_min_df, n_docs))
+
+    df = array("I", [0]) * n_features
+
+    for article in articles:
+        text = _vectorize_text_for_dedupe(article.body or "")
+        tf = _ngram_tf(
+            text,
+            settings.body_tfidf_analyzer,
+            settings.body_tfidf_ngram_min,
+            settings.body_tfidf_ngram_max,
+            n_features,
+        )
+        del text
+        for feat_idx in tf:
+            df[feat_idx] += 1
+        del tf
+
+    idf = array("f", [0.0]) * n_features
+    for feat_idx, freq in enumerate(df):
+        if freq < min_df:
+            continue
+        idf[feat_idx] = math.log((1 + n_docs) / (1 + freq)) + 1.0
+    del df
+
+    vectors: list[dict[int, float]] = []
+    for article in articles:
+        text = _vectorize_text_for_dedupe(article.body or "")
+        tf = _ngram_tf(
+            text,
+            settings.body_tfidf_analyzer,
+            settings.body_tfidf_ngram_min,
+            settings.body_tfidf_ngram_max,
+            n_features,
+        )
+        del text
+        weighted: dict[int, float] = {}
+        norm_sq = 0.0
+        for feat_idx, count in tf.items():
+            weight = count * idf[feat_idx]
+            if weight == 0.0:
+                continue
+            weighted[feat_idx] = weight
+            norm_sq += weight * weight
+        del tf
+        if norm_sq > 0.0:
+            norm = math.sqrt(norm_sq)
+            for feat_idx in weighted:
+                weighted[feat_idx] /= norm
+        vectors.append(weighted)
+
+    return vectors
+
+
+def _tfidf_dedupe_group(
+    group: list[Article],
+    settings: Settings,
+    priority_press: dict[str, int],
+) -> tuple[int, int]:
+    """한 카테고리에 대해 TF-IDF + top-k NN + Union-Find 중복 제거."""
+    n = len(group)
+    if n < 2:
+        return 0, 0
+
+    vectors = _build_tfidf_vectors(group, settings)
+
+    n_neighbors = min(settings.body_nearest_neighbors, n)
+    uf = UnionFind(n)
+    pair_similarity: dict[tuple[int, int], float] = {}
+    candidate_pairs = 0
+
+    inverted: dict[int, list[tuple[int, float]]] = defaultdict(list)
+    for doc_idx, vec in enumerate(vectors):
+        for feat, weight in vec.items():
+            inverted[feat].append((doc_idx, weight))
+
+    for i, vec in enumerate(vectors):
+        scores: dict[int, float] = defaultdict(float)
+        for feat, weight in vec.items():
+            for j, other_weight in inverted[feat]:
+                if i == j:
+                    continue
+                scores[j] += weight * other_weight
+
+        top = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:n_neighbors]
+        for j, similarity in top:
+            if i >= j:
+                continue
+            pair_similarity[(i, j)] = similarity
+            candidate_pairs += 1
+            if similarity >= settings.body_tfidf_cosine_threshold:
+                uf.union(i, j)
+
+    del vectors, inverted
+
+    components: dict[int, list[int]] = defaultdict(list)
+    for idx in range(n):
+        components[uf.find(idx)].append(idx)
+
+    id_to_idx = {a.article_id: idx for idx, a in enumerate(group)}
+    dropped = 0
+
+    for members in components.values():
+        if len(members) == 1:
+            continue
+
+        group_articles = [group[idx] for idx in members]
+        representative = pick_representative(group_articles, priority_press)
+        rep_idx = id_to_idx[representative.article_id]
+
+        for idx in members:
+            article = group[idx]
+            if article.article_id == representative.article_id:
+                continue
+
+            left, right = (idx, rep_idx) if idx < rep_idx else (rep_idx, idx)
+            similarity = pair_similarity.get((left, right), 0.0)
+
+            article.drop = True
+            article.drop_reason = "body_tfidf_duplicate"
+            article.body_tfidf_score = round(similarity, 4)
+            article.duplicate_of = representative.article_id
+            article.body = None
+            dropped += 1
+
+    return candidate_pairs, dropped
+
+
 def dedupe_by_body(
     articles: list[Article],
     settings: Settings,
@@ -107,11 +298,13 @@ def dedupe_by_body(
     input_active = count_active(articles)
     logger.info(f"[Step 5] body dedupe start: input={input_active}")
 
+    _release_dropped_bodies(articles)
+    gc.collect()
+
     failed_low_quality_dropped = 0
     exact_duplicate_dropped = 0
     tfidf_duplicate_dropped = 0
 
-    normalized_map: dict[str, str] = {}
     valid_articles: list[Article] = []
 
     for article in articles:
@@ -133,8 +326,8 @@ def dedupe_by_body(
             continue
 
         article.body_hash = compute_body_hash(normalized)
-        normalized_map[article.article_id] = normalized
         valid_articles.append(article)
+        del normalized
 
     logger.info(
         f"[Step 5] body failed/low quality dropped={failed_low_quality_dropped}"
@@ -158,78 +351,44 @@ def dedupe_by_body(
             article.drop = True
             article.drop_reason = "body_exact_duplicate"
             article.duplicate_of = representative.article_id
+            article.body = None
             exact_duplicate_dropped += 1
 
+    del hash_groups, valid_articles
+    gc.collect()
     logger.info(f"[Step 5] exact duplicate dropped={exact_duplicate_dropped}")
 
     tfidf_vectorized = len(hash_survivors)
     tfidf_candidate_pairs = 0
 
     if tfidf_vectorized >= 2:
-        from sklearn.feature_extraction.text import TfidfVectorizer
-        from sklearn.neighbors import NearestNeighbors
+        by_category: dict[str, list[Article]] = defaultdict(list)
+        for article in hash_survivors:
+            by_category[article.category].append(article)
 
-        texts = [normalized_map[a.article_id] for a in hash_survivors]
-        effective_min_df = min(settings.body_tfidf_min_df, tfidf_vectorized)
-        effective_min_df = max(1, effective_min_df)
-
-        vectorizer = TfidfVectorizer(
-            analyzer=settings.body_tfidf_analyzer,
-            ngram_range=(settings.body_tfidf_ngram_min, settings.body_tfidf_ngram_max),
-            max_features=settings.body_tfidf_max_features,
-            min_df=effective_min_df,
+        # 큰 카테고리부터 처리해 조기 본문 해제로 메모리를 확보한다.
+        categories = sorted(
+            by_category.items(),
+            key=lambda item: len(item[1]),
+            reverse=True,
         )
-        matrix = vectorizer.fit_transform(texts)
 
-        n_neighbors = min(settings.body_nearest_neighbors, tfidf_vectorized)
-        nn = NearestNeighbors(
-            metric="cosine",
-            algorithm="brute",
-            n_neighbors=n_neighbors,
-        )
-        nn.fit(matrix)
-        distances, indices = nn.kneighbors(matrix)
-
-        uf = UnionFind(tfidf_vectorized)
-        pair_similarity: dict[tuple[int, int], float] = {}
-
-        for i in range(tfidf_vectorized):
-            for dist, j in zip(distances[i], indices[i]):
-                if i >= j:
-                    continue
-                similarity = 1.0 - float(dist)
-                pair_similarity[(i, j)] = similarity
-                tfidf_candidate_pairs += 1
-                if similarity >= settings.body_tfidf_cosine_threshold:
-                    uf.union(i, j)
-
-        components: dict[int, list[int]] = defaultdict(list)
-        for idx in range(tfidf_vectorized):
-            components[uf.find(idx)].append(idx)
-
-        id_to_idx = {a.article_id: idx for idx, a in enumerate(hash_survivors)}
-
-        for members in components.values():
-            if len(members) == 1:
+        for category, group in categories:
+            if len(group) < 2:
                 continue
+            pairs, dropped = _tfidf_dedupe_group(group, settings, priority_press)
+            tfidf_candidate_pairs += pairs
+            tfidf_duplicate_dropped += dropped
+            logger.info(
+                f"[Step 5] tfidf category='{category}': "
+                f"docs={len(group)}, pairs={pairs}, dropped={dropped}"
+            )
+            gc.collect()
 
-            group_articles = [hash_survivors[idx] for idx in members]
-            representative = pick_representative(group_articles, priority_press)
-            rep_idx = id_to_idx[representative.article_id]
+        del by_category
 
-            for idx in members:
-                article = hash_survivors[idx]
-                if article.article_id == representative.article_id:
-                    continue
-
-                left, right = (idx, rep_idx) if idx < rep_idx else (rep_idx, idx)
-                similarity = pair_similarity.get((left, right), 0.0)
-
-                article.drop = True
-                article.drop_reason = "body_tfidf_duplicate"
-                article.body_tfidf_score = round(similarity, 4)
-                article.duplicate_of = representative.article_id
-                tfidf_duplicate_dropped += 1
+    del hash_survivors
+    gc.collect()
 
     output_active = count_active(articles)
     elapsed = time.perf_counter() - started
