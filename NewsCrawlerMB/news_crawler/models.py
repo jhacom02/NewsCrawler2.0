@@ -30,6 +30,9 @@ class Article:
     drop: bool = False
     drop_reason: str | None = None
     search_order: int = 0
+    drop_candidate: bool = False
+    drop_reason_candidate: str | None = None
+    duplicate_of_candidate: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -61,6 +64,9 @@ class Article:
             drop=bool(data.get("drop", False)),
             drop_reason=data.get("drop_reason"),
             search_order=int(data.get("search_order", 0)),
+            drop_candidate=bool(data.get("drop_candidate", False)),
+            drop_reason_candidate=data.get("drop_reason_candidate"),
+            duplicate_of_candidate=data.get("duplicate_of_candidate"),
         )
 
 

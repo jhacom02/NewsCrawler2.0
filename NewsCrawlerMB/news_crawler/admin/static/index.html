@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NewsCrawler Review Admin</title>
+  <link rel="stylesheet" href="/static/admin.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>NewsCrawler Review</h1>
+    <label>
+      날짜
+      <select id="dateSelect"></select>
+    </label>
+    <nav class="tabs">
+      <button type="button" class="tab active" data-tab="dedupe">중복</button>
+      <button type="button" class="tab" data-tab="selection">선별</button>
+      <button type="button" class="tab" data-tab="summary">요약</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="panel-dedupe" class="panel active">
+      <div class="toolbar">
+        <span id="dedupeStatus" class="status"></span>
+        <button type="button" id="saveDedupe" class="primary">저장</button>
+      </div>
+      <div id="dedupeList" class="list"></div>
+    </section>
+
+    <section id="panel-selection" class="panel">
+      <div class="toolbar">
+        <span id="selectionStatus" class="status"></span>
+        <button type="button" id="saveSelection" class="primary">저장</button>
+      </div>
+      <div id="selectionList" class="list"></div>
+    </section>
+
+    <section id="panel-summary" class="panel">
+      <div id="kpiBox" class="kpi-page"></div>
+    </section>
+  </main>
+
+  <script src="/static/admin.js"></script>
+</body>
+</html>

@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import argparse
+import copy
+import json
 import sys
+from pathlib import Path
+from typing import Any
 
 from news_crawler.ai.client import AIBudgetTracker
 from news_crawler.ai.sort import sort_articles_by_ai
 from news_crawler.ai.summary import summarize_articles
+from news_crawler.eval.dedupe_review import build_dedupe_review
+from news_crawler.eval.selection_review import build_selection_review
 from news_crawler.logger import PipelineLogger
 from news_crawler.output.formatter import build_messages, build_telegram_payload
 from news_crawler.output.telegram_sender import send_telegram_messages
-from news_crawler.settings import load_settings
+from news_crawler.settings import load_settings, results_day_dir
 from news_crawler.steps.body_dedupe import dedupe_by_body
 from news_crawler.steps.body_fetcher import fetch_article_bodies
 from news_crawler.steps.dedupe import dedupe_by_title
@@ -18,6 +24,17 @@ from news_crawler.steps.scoring import apply_bonus_and_resort, assign_base_score
 from news_crawler.steps.search import search_articles
 from news_crawler.steps.top_select import select_top_per_category
 from news_crawler.storage import CHECKPOINT_FILES, load_articles, load_json_config, save_articles, save_json
+
+
+def _load_review_json(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
 
 
 def parse_args() -> argparse.Namespace:
@@ -75,8 +92,33 @@ def run_pipeline(
         save_articles(articles, settings, "04_article_text_saved.json", logger)
 
     if from_step <= 5:
-        articles = dedupe_by_body(articles, settings, logger)
+        day_dir = results_day_dir(settings)
+        body_source = load_articles(settings, "04_article_text_saved.json", logger)
+
+        shadow_articles = None
+        if settings.body_dedupe_shadow_enabled:
+            shadow_articles = copy.deepcopy(articles)
+
+        articles = dedupe_by_body(articles, settings, logger, shadow=False)
         save_articles(articles, settings, "05_body_deduped.json", logger)
+
+        if shadow_articles is not None:
+            shadow_articles = dedupe_by_body(
+                shadow_articles, settings, logger, shadow=True
+            )
+            save_articles(
+                shadow_articles, settings, "05_body_dedupe_shadow.json", logger
+            )
+
+        previous_dedupe = _load_review_json(day_dir / "dedupe_review.json")
+        dedupe_payload = build_dedupe_review(
+            date=settings.search_date,
+            live_articles=articles,
+            shadow_articles=shadow_articles,
+            body_articles=body_source,
+            previous=previous_dedupe,
+        )
+        save_json(dedupe_payload, settings, "dedupe_review.json", logger)
 
     if from_step <= 6:
         articles = sort_articles_by_ai(articles, settings, logger, tracker)
@@ -94,6 +136,19 @@ def run_pipeline(
     if from_step <= 9:
         top_articles = select_top_per_category(articles, category_order, settings, logger)
         save_articles(top_articles, settings, "09_top3_selected.json", logger)
+
+        previous_sel = _load_review_json(
+            results_day_dir(settings) / "selection_review.json"
+        )
+        selection_payload = build_selection_review(
+            date=settings.search_date,
+            scored_articles=articles,
+            selected_articles=top_articles,
+            category_order=category_order,
+            top_n=settings.category_top_n,
+            previous=previous_sel,
+        )
+        save_json(selection_payload, settings, "selection_review.json", logger)
 
     if from_step <= 10:
         if not top_articles:

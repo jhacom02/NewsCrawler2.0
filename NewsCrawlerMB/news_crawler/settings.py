@@ -49,6 +49,8 @@ class Settings:
     body_tfidf_min_df: int
     body_tfidf_cosine_threshold: float
     body_nearest_neighbors: int
+    body_dedupe_shadow_enabled: bool
+    body_dedupe_shadow_threshold: float
 
     category_top_n: int
     max_summary_articles: int
@@ -116,6 +118,8 @@ def load_settings() -> Settings:
         body_tfidf_min_df=_env_int("BODY_TFIDF_MIN_DF", 2),
         body_tfidf_cosine_threshold=_env_float("BODY_TFIDF_COSINE_THRESHOLD", 0.88),
         body_nearest_neighbors=_env_int("BODY_NEAREST_NEIGHBORS", 10),
+        body_dedupe_shadow_enabled=_env_bool("BODY_DEDUPE_SHADOW_ENABLED", True),
+        body_dedupe_shadow_threshold=_env_float("BODY_DEDUPE_SHADOW_THRESHOLD", 0.84),
         category_top_n=_env_int("CATEGORY_TOP_N", 3),
         max_summary_articles=_env_int("MAX_SUMMARY_ARTICLES", 21),
         summary_sentence_count=_env_int("SUMMARY_SENTENCE_COUNT", 3),
