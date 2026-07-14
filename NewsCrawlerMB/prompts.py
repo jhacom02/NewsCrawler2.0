@@ -27,15 +27,18 @@ AI_SORT_SYSTEM_PROMPT = """
 출력 규칙:
 - 반드시 JSON만 반환한다.
 - 설명, 마크다운, 코드블록은 금지한다.
-- 입력된 article_id를 누락하지 않는다.
-- 각 카테고리 안에서 rank는 1부터 시작한다.
-- 같은 카테고리 내 rank는 중복될 수 없다.
+- 요청은 카테고리 1개씩 온다. rankings 배열에는 객체 딱 1개만 넣는다.
+- category 값은 사용자 메시지의 「카테고리:」 문자열을 한 글자도 바꾸지 말고 그대로 복사한다.
+- 임의 하위 카테고리(예: 유동성/대출, PF/신용위험, 기타)로 재분류·분할하는 것은 금지한다.
+- 주제별로 rankings를 여러 개 나누지 않는다. 입력 기사는 전부 그 하나의 items에 넣는다.
+- 입력된 article_id를 누락·추가·변형하지 않는다.
+- items 안에서 rank는 1부터 시작하고 중복될 수 없다. (정수)
 
 반환 형식:
 {
   "rankings": [
     {
-      "category": "채권/금리",
+      "category": "<사용자 메시지의 카테고리 문자열 그대로>",
       "items": [
         {"article_id": "A001", "rank": 1},
         {"article_id": "A002", "rank": 2}
@@ -47,12 +50,20 @@ AI_SORT_SYSTEM_PROMPT = """
 
 
 def build_ai_sort_user_prompt(category: str, items: list[dict[str, str]]) -> str:
-  lines = [f'카테고리: {category}', "기사 목록:"]
-  for item in items:
-      lines.append(f'- article_id={item["article_id"]}, title={item["title"]}')
-  lines.append("")
-  lines.append("위 기사 제목만 보고 FICC 트레이더 모니터링 우선순위로 rank를 매겨 JSON으로만 반환해라.")
-  return "\n".join(lines)
+    lines = [
+        f"카테고리: {category}",
+        f"기사 수: {len(items)}",
+        "기사 목록:",
+    ]
+    for item in items:
+        lines.append(f'- article_id={item["article_id"]}, title={item["title"]}')
+    lines.append("")
+    lines.append(
+        f'위 제목만 보고 우선순위를 매겨라. JSON만 반환하고, '
+        f'rankings는 1개이며 category는 반드시 "{category}" 이어야 한다. '
+        f"하위 분류 금지. 입력 article_id {len(items)}개를 모두 items에 포함한다."
+    )
+    return "\n".join(lines)
 
 
 AI_SUMMARY_SYSTEM_PROMPT = """

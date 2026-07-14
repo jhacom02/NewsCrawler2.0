@@ -11,7 +11,7 @@ def build_header(date_str: str) -> str:
 
 def build_footer(date_str: str) -> str:
     time_part = datetime.now().strftime("%H:%M")
-    return f"{date_str} {time_part} | FICC NewsCrawler 자동 전송"
+    return f"{date_str} {time_part} | NewsCrawler 자동 전송"
 
 
 def format_article_block(
@@ -108,7 +108,7 @@ def build_messages(
             return
         body = "\n\n".join(current_parts)
         if not header_used:
-            text = f"{header}\n\n{body}\n\n{footer}"
+            text = f"{header}\n\n{body}"
             header_used = True
         else:
             text = f"{body}\n\n{footer}"

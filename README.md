@@ -96,7 +96,7 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 | 7 | `scoring.py` | AI rank 역순 기본 점수 부여 |
 | 8 | `scoring.py` | priority press 가점 합산 및 재정렬 |
 | 9 | `top_select.py` | 카테고리별 Top 3 선정 (최대 21건) |
-| 10 | `ai_summary.py` | AI 3문장 요약 (실패 시 1문장 fallback 또는 `[]`) |
+| 10 | `ai_summary.py` | AI 3문장 요약 (실패 시 본문 첫 문장 최대 100자+`...` fallback 또는 `[]`) |
 | 11 | `formatter.py` + `telegram_sender.py` | 텔레그램 메시지 생성 및 전송 |
 
 ### 설계 원칙
@@ -209,7 +209,7 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 
 ### `prompts.py` — AI 프롬프트
 
-FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다.
+FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다. AI 정렬은 요청 카테고리 문자열을 그대로 쓰는 **단일 rankings 블록**만 허용하며, 임의 하위 분류는 금지합니다.
 
 ---
 
