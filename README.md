@@ -8,32 +8,16 @@
 
 ```
 NewsCrawlerMB/
-└── NewsCrawlerMB/
-    ├── main.py                 # 전체 파이프라인 오케스트레이션
-    ├── settings.py             # .env 기반 실행 설정
-    ├── models.py               # Article 데이터 모델
-    ├── logger.py               # 단계별 로깅 (콘솔 + 파일)
-    ├── storage.py              # results JSON 저장
-    ├── prompts.py              # AI 정렬/요약 프롬프트
-    ├── ai_client.py            # OpenAI 호출 + 일일 예산 제어
-    ├── search.py                 # Step 1 검색
-    ├── hard_filter.py          # Step 2 하드필터
-    ├── body_dedupe.py          # Step 5 TF-IDF 본문 중복 제거
-    ├── body_fetcher.py         # Step 4 원문 추출
-    ├── ai_sort.py              # Step 6 AI 정렬
-    ├── scoring.py              # Step 7/8 점수 부여
-    ├── top_select.py           # Step 9 Top3 선정
-    ├── ai_summary.py           # Step 10 AI 요약
-    ├── formatter.py            # Step 11 메시지 포맷
-    ├── telegram_sender.py      # 텔레그램 전송
-    ├── run_daily.bat           # Windows 스케줄러용
+└── NewsCrawlerMB/                 # 앱 루트 (실행 cwd)
+    ├── main.py                    # 진입점 (BLAS env + pipeline 호출)
+    ├── run_daily.bat              # Windows 스케줄러용
     ├── requirements.txt
     ├── .env.example
     ├── config/
-    │   ├── query.json          # 카테고리별 검색 키워드
-    │   ├── press.json          # 허용 언론사 도메인
-    │   ├── priority_press.json # 언론사 가점
-    │   └── noise_keyword.json  # 제목 노이즈 키워드
+    │   ├── query.json             # 카테고리별 검색 키워드
+    │   ├── press.json             # 허용 언론사 도메인
+    │   ├── priority_press.json    # 언론사 가점
+    │   └── noise_keyword.json     # 제목 노이즈 키워드
     ├── logs/
     │   └── log_YYYY-MM-DD.txt
     ├── results/
@@ -42,9 +26,31 @@ NewsCrawlerMB/
     │       ├── ...
     │       ├── 11_telegram_payload.json
     │       └── ai_usage.json
-    └── tests/
-        ├── test_formatter.py
-        └── test_telegram.py
+    ├── tests/
+    │   ├── test_formatter.py
+    │   └── test_telegram.py
+    └── news_crawler/
+        ├── pipeline.py            # 11단계 오케스트레이션
+        ├── settings.py            # .env 기반 실행 설정
+        ├── models.py              # Article 데이터 모델
+        ├── logger.py              # 단계별 로깅
+        ├── storage.py             # results JSON 저장
+        ├── prompts.py             # AI 정렬/요약 프롬프트
+        ├── ai/
+        │   ├── client.py          # OpenAI 호출 + 일일 예산
+        │   ├── sort.py            # Step 6 AI 정렬
+        │   └── summary.py         # Step 10 AI 요약
+        ├── steps/
+        │   ├── search.py          # Step 1
+        │   ├── hard_filter.py     # Step 2
+        │   ├── dedupe.py          # Step 3 제목 중복 제거
+        │   ├── body_fetcher.py    # Step 4
+        │   ├── body_dedupe.py     # Step 5
+        │   ├── scoring.py         # Step 7/8
+        │   └── top_select.py      # Step 9
+        └── output/
+            ├── formatter.py       # Step 11 메시지 포맷
+            └── telegram_sender.py # 텔레그램 전송
 ```
 
 ---
@@ -83,21 +89,21 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 
 ## 파이프라인 (11단계)
 
-`main.py`가 아래 순서로 오케스트레이션합니다.
+`news_crawler.pipeline` (`main.py` 경유)이 아래 순서로 오케스트레이션합니다.
 
 | Step | 모듈 | 설명 |
 |------|------|------|
-| 1 | `search.py` | `config/query.json` 키워드로 네이버 뉴스 검색. description 미저장, 링크 1차 중복 제거 |
-| 2 | `hard_filter.py` | 허용 언론사, 노이즈 키워드, 빈 제목/링크, 광고·포토·영상 기사 제거 |
-| 3 | `dedupe.py` | 제목 기준 SequenceMatcher + Jaccard 중복 제거 |
-| 4 | `body_fetcher.py` | trafilatura 원문 추출 (`failed` / `low quality` 표시) |
-| 5 | `body_dedupe.py` | SHA256 exact hash → char n-gram TF-IDF + NearestNeighbors 중복 제거 |
-| 6 | `ai_sort.py` | 카테고리별 batch AI 정렬 (제목만 전달) |
-| 7 | `scoring.py` | AI rank 역순 기본 점수 부여 |
-| 8 | `scoring.py` | priority press 가점 합산 및 재정렬 |
-| 9 | `top_select.py` | 카테고리별 Top 3 선정 (최대 21건) |
-| 10 | `ai_summary.py` | AI 3문장 요약 (실패 시 본문 첫 문장 최대 100자+`...` fallback 또는 `[]`) |
-| 11 | `formatter.py` + `telegram_sender.py` | 텔레그램 메시지 생성 및 전송 |
+| 1 | `news_crawler.steps.search` | `config/query.json` 키워드로 네이버 뉴스 검색. description 미저장, 링크 1차 중복 제거 |
+| 2 | `news_crawler.steps.hard_filter` | 허용 언론사, 노이즈 키워드, 빈 제목/링크, 광고·포토·영상 기사 제거 |
+| 3 | `news_crawler.steps.dedupe` | 제목 기준 SequenceMatcher + Jaccard 중복 제거 |
+| 4 | `news_crawler.steps.body_fetcher` | trafilatura 원문 추출 (`failed` / `low quality` 표시) |
+| 5 | `news_crawler.steps.body_dedupe` | SHA256 exact hash → char n-gram TF-IDF + NearestNeighbors 중복 제거 |
+| 6 | `news_crawler.ai.sort` | 카테고리별 batch AI 정렬 (제목만 전달) |
+| 7 | `news_crawler.steps.scoring` | AI rank 역순 기본 점수 부여 |
+| 8 | `news_crawler.steps.scoring` | priority press 가점 합산 및 재정렬 |
+| 9 | `news_crawler.steps.top_select` | 카테고리별 Top 3 선정 (최대 21건) |
+| 10 | `news_crawler.ai.summary` | AI 3문장 요약 (실패 시 본문 첫 문장 최대 100자+`...` fallback 또는 `[]`) |
+| 11 | `news_crawler.output.formatter` + `telegram_sender` | 텔레그램 메시지 생성 및 전송 |
 
 ### 설계 원칙
 
@@ -186,7 +192,7 @@ ai_usage.json
 ```
 
 - 전체 4,000자 초과 시 **카테고리 단위**로 분할 전송
-- 헤더 `[날짜] FICC 인사이트`는 첫 메시지에만 1회
+- 1통: 헤더+본문+푸터. 2통 이상: 첫 메시지에만 헤더, 마지막 메시지에만 푸터
 - `ai_summary`가 `[]`인 기사는 제목과 링크만 출력
 - 기사가 없는 카테고리는 `[카테고리]` 헤더만 출력
 
@@ -207,7 +213,7 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 | `priority_press.json` | 도메인별 가점 (1~5) |
 | `noise_keyword.json` | 제목 노이즈 키워드 |
 
-### `prompts.py` — AI 프롬프트
+### `news_crawler/prompts.py` — AI 프롬프트
 
 FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다. AI 정렬은 요청 카테고리 문자열을 그대로 쓰는 **단일 rankings 블록**만 허용하며, 임의 하위 분류는 금지합니다.
 

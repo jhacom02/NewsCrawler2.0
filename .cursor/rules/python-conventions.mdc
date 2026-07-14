@@ -1,6 +1,6 @@
 ---
 description: Python 모듈 스타일·로깅·Article 관례
-globs: NewsCrawlerMB/**/*.py
+globs: NewsCrawlerMB/news_crawler/**/*.py
 alwaysApply: false
 ---
 
@@ -28,9 +28,9 @@ def step_fn(
 
 ## Do
 
-- Flat imports from same package (`from models import Article`) — package가 아님
+- 패키지 import: `from news_crawler.models import Article` (앱 루트 flat import 금지)
 - JSON: `ensure_ascii=False`, `utf-8`
-- 예외: 단계 내부는 log 후 계속; `main`의 치명적 오류만 non-zero exit
+- 예외: 단계 내부는 log 후 계속; `pipeline.main`의 치명적 오류만 non-zero exit
 - AI 단계는 `tracker.can_call()` / `record_request` / 예산 초과 시 fallback
 
 ## Don't

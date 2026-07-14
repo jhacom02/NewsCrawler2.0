@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from logger import PipelineLogger
-from models import Article
-from settings import Settings, results_day_dir
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article
+from news_crawler.settings import Settings, results_day_dir
 
 
 def ensure_results_dir(settings: Settings) -> Path:

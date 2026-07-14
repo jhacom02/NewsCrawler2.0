@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from ai_client import AIBudgetTracker, chat_completion, extract_json_content, truncate_at_sentence
-from logger import PipelineLogger
-from models import Article, active_articles, count_active
-from prompts import AI_SORT_SYSTEM_PROMPT, build_ai_sort_user_prompt
-from settings import Settings
+from news_crawler.ai.client import AIBudgetTracker, chat_completion, extract_json_content, truncate_at_sentence
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article, active_articles, count_active
+from news_crawler.prompts import AI_SORT_SYSTEM_PROMPT, build_ai_sort_user_prompt
+from news_crawler.settings import Settings
 
 
 def sort_articles_by_ai(

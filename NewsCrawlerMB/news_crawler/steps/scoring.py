@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from logger import PipelineLogger
-from models import Article, active_articles, count_active
-from settings import Settings
-from storage import load_json_config
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article, active_articles, count_active
+from news_crawler.settings import Settings
+from news_crawler.storage import load_json_config
 
 
 def assign_base_scores(

@@ -6,9 +6,9 @@ import time
 import requests
 import trafilatura
 
-from logger import PipelineLogger
-from models import Article, count_active
-from settings import Settings
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article, count_active
+from news_crawler.settings import Settings
 
 
 def _normalize_body(text: str) -> str:

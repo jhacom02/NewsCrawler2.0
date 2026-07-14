@@ -11,10 +11,10 @@ import zlib
 from array import array
 from collections import defaultdict
 
-from logger import PipelineLogger
-from models import Article, count_active
-from settings import Settings
-from storage import load_json_config
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article, count_active
+from news_crawler.settings import Settings
+from news_crawler.storage import load_json_config
 
 # 벡터화 입력만 제한 (원문 body는 이후 AI 요약용으로 유지)
 _TFIDF_TEXT_CAP = 2000

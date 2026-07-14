@@ -5,7 +5,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from settings import Settings
+from news_crawler.settings import Settings
 
 
 class PipelineLogger:
