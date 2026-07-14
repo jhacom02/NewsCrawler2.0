@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import re
 
-from ai_client import AIBudgetTracker, chat_completion, extract_json_content, truncate_at_sentence
-from logger import PipelineLogger
-from models import Article
-from prompts import AI_SUMMARY_SYSTEM_PROMPT, build_ai_summary_user_prompt
-from settings import Settings
+from news_crawler.ai.client import AIBudgetTracker, chat_completion, extract_json_content, truncate_at_sentence
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article
+from news_crawler.prompts import AI_SUMMARY_SYSTEM_PROMPT, build_ai_summary_user_prompt
+from news_crawler.settings import Settings
 
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?。])\s+|\n+")
 REPORTER_PATTERN = re.compile(r"\s*[-–—]\s*[가-힣]{2,4}\s*기자.*$")

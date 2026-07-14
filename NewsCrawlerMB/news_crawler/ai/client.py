@@ -8,9 +8,9 @@ from typing import Any
 
 import requests
 
-from logger import PipelineLogger
-from settings import Settings
-from storage import save_json
+from news_crawler.logger import PipelineLogger
+from news_crawler.settings import Settings
+from news_crawler.storage import save_json
 
 _RETRYABLE_STATUS = {429, 500, 502, 503}
 _last_request_at: float = 0.0

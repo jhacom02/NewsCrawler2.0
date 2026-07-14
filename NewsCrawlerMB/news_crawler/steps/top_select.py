@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from logger import PipelineLogger
-from models import Article, active_articles
-from settings import Settings
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article, active_articles
+from news_crawler.settings import Settings
 
 
 def select_top_per_category(

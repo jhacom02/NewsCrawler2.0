@@ -5,9 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from logger import PipelineLogger
-from settings import load_settings
-from telegram_sender import send_telegram_message
+from news_crawler.logger import PipelineLogger
+from news_crawler.settings import load_settings
+from news_crawler.output.telegram_sender import send_telegram_message
 
 SAMPLE_MESSAGE = """[2026-07-08] FICC 인사이트
 

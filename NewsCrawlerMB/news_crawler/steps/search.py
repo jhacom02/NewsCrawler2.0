@@ -9,10 +9,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
-from logger import PipelineLogger
-from models import Article
-from settings import Settings
-from storage import load_json_config
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article
+from news_crawler.settings import Settings
+from news_crawler.storage import load_json_config
 
 REMOVE_TAG = re.compile(r"<.*?>")
 

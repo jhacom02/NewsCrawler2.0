@@ -1,6 +1,6 @@
 ---
 description: .env / settings / config JSON 설정 분리
-globs: NewsCrawlerMB/{settings.py,.env.example,config/**/*.json}
+globs: NewsCrawlerMB/{news_crawler/settings.py,.env.example,config/**/*.json}
 alwaysApply: false
 ---
 
@@ -10,15 +10,16 @@ alwaysApply: false
 
 | Kind | Where |
 |------|--------|
-| 숫자·경로·API 키·플래그 | `.env` → `settings.Settings` (frozen dataclass) |
+| 숫자·경로·API 키·플래그 | `.env` → `news_crawler.settings.Settings` (frozen dataclass) |
 | 검색 키워드·언론사·가점·노이즈 | `config/query.json`, `press.json`, `priority_press.json`, `noise_keyword.json` |
-| AI 프롬프트·스키마 | `prompts.py` |
+| AI 프롬프트·스키마 | `news_crawler/prompts.py` |
 
 ## When changing settings
 
 1. `Settings` 필드 + `load_settings()` 파싱 추가
 2. `.env.example`에 키·주석·기본값 동기화 (실제 `.env`는 커밋 금지)
 3. README「설정」/관련 표에 새 의미가 있으면 반영
+4. `BASE_DIR`은 앱 루트(`news_crawler`의 parent) — 패키지 디렉터리가 아님
 
 ## Config JSON
 

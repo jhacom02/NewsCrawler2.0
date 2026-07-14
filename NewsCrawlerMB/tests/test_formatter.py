@@ -5,8 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from formatter import build_category_section, build_messages
-from models import Article
+from news_crawler.output.formatter import build_category_section, build_messages
+from news_crawler.models import Article
 
 SAMPLE_ARTICLES = [
     Article(

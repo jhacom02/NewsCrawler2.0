@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from logger import PipelineLogger
-from models import Article, count_active
-from settings import Settings
-from storage import load_json_config
+from news_crawler.logger import PipelineLogger
+from news_crawler.models import Article, count_active
+from news_crawler.settings import Settings
+from news_crawler.storage import load_json_config
 
 
 def hard_filter_articles(
