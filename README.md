@@ -39,6 +39,7 @@ NewsCrawlerMB/
     │       └── ai_usage.json
     ├── tests/
     │   ├── test_formatter.py
+    │   ├── test_scoring.py
     │   └── test_telegram.py
     └── news_crawler/
         ├── pipeline.py            # 11단계 오케스트레이션
@@ -112,8 +113,8 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 | 4 | `news_crawler.steps.body_fetcher` | trafilatura 원문 추출 (`failed` / `low quality` 표시) |
 | 5 | `news_crawler.steps.body_dedupe` | Live: SHA256 exact → TF-IDF 중복 drop → `05_body_deduped.json`. Shadow(병렬): 낮은 threshold 후보만 마킹 → `05_body_dedupe_shadow.json` + `dedupe_review.json` |
 | 6 | `news_crawler.ai.sort` | 카테고리별 batch AI 정렬 (제목만 전달) |
-| 7 | `news_crawler.steps.scoring` | AI rank 역순 기본 점수 부여 |
-| 8 | `news_crawler.steps.scoring` | priority press 가점 합산 및 재정렬 |
+| 7 | `news_crawler.steps.scoring` | 카테고리별 AI 순위를 **1~100 퍼센타일** `base_score`로 부여 (N과 무관) |
+| 8 | `news_crawler.steps.scoring` | `priority_press`(1~5) × `PRIORITY_PRESS_BONUS_WEIGHT`(기본 3) → `bonus_score` 합산·재정렬. 동점은 `ai_rank`→`search_order` |
 | 9 | `news_crawler.steps.top_select` | 카테고리별 Top 3 선정 (최대 21건) → `selection_review.json` |
 | 10 | `news_crawler.ai.summary` | AI 3문장 요약 (실패 시 본문 첫 문장 최대 100자+`...` fallback 또는 `[]`) |
 | 11 | `news_crawler.output.formatter` + `telegram_sender` | 텔레그램 메시지 생성 및 전송 |
@@ -285,17 +286,17 @@ python -m news_crawler.admin
 
 | 버튼 | Top3에서 | Near-miss에서 |
 |------|----------|---------------|
-| `must_read` | 꼭 유지해야 함 | Top3에 올렸어야 함 (누락) |
-| `ok` | Top3에 있어도 무방 | 떨어져도 무방 |
-| `skip` | Top3 노이즈 (빼는 편이 나음) | 관심 밖 · 제외가 맞음 |
+| `important` | Top3에 올라온 것이 맞음 / 중요 | Top3에 올렸어야 함 (누락) |
+| `not_important` | Top3 노이즈 (빼는 편이 나음) | 떨어져도 됨 · 관심 밖 |
+| `unsure` | 판단 보류 (KPI 분모 제외) | 판단 보류 (KPI 분모 제외) |
 
-*(구 `missed` 라벨은 로드 시 `must_read`로 합쳐집니다.)*
+*(구 `must_read`/`ok`/`missed` → `important`, `skip` → `not_important`로 로드 시 합쳐집니다.)*
 
 **카테고리별 체크리스트 (짧게)**
 
 1. Top3 세 줄만 읽고: 데스크 관점에 쓸 만한가?  
-2. 하나라도 “왜 이게 올라왔지?” → `skip` + memo  
-3. near-miss에 더 중요한 기사가 있으면 → `must_read`  
+2. 하나라도 “왜 이게 올라왔지?” → `not_important` + memo  
+3. near-miss에 더 중요한 기사가 있으면 → `important`  
 4. 전 카테고리 전수보다, **이상해 보이는 카테고리·그날 이슈 있는 축** 우선  
 
 #### 6. 요약 탭 — KPI 읽는 법
@@ -304,9 +305,9 @@ python -m news_crawler.admin
 |-----|-------------|-----------|
 | Precision | live drop이 맞았는지 | ≥ 90% |
 | FP (`not_duplicate`) | 잘못된 삭제 | 최소화 |
-| Top3 OK rate | `ok`+`must_read` 비율 | 높게 유지 |
-| Top3 skip | 노이즈 | 줄이기 |
-| Miss rate | near-miss 중 `must_read` | 줄이기 |
+| Top3 important rate | selected 중 `important / (important + not_important)` | 높게 유지 |
+| Top3 not_important | 노이즈 | 줄이기 |
+| Miss rate | near-miss 중 `important / (important + not_important)` | 줄이기 |
 
 라벨이 거의 없으면 KPI는 `-`에 가깝습니다. **며칠치·수십 건 이상** 쌓인 뒤 추세를 보는 편이 안전합니다.  
 한 숫자만으로 threshold를 급격히 바꾸지 말고, memo에 남은 **반복 패턴**과 함께 봅니다.
@@ -317,8 +318,9 @@ python -m news_crawler.admin
 |------------------|---------|-----------|
 | `not_duplicate` 반복 (FP) | `.env` `BODY_TFIDF_COSINE_THRESHOLD` **상향** (예 0.88→0.90) | 다음날 live_drop 줄고 FP 감소하는지 |
 | `shadow_only`가 진짜 `duplicate` 많음 | live threshold **하향** 검토 | `python -m news_crawler.eval.sweep`으로 drop 건수 비교 |
-| Top3 `skip` 많음 | `prompts.py` 정렬 기준, `priority_press.json` | 선별 탭 skip 감소 |
-| near-miss `must_read` 많음 | `query.json`, 가점·프롬프트 | missed(누락) 감소·Top3 교체 여부 |
+| Top3 `not_important` 많음 | `prompts.py` 정렬 기준, `priority_press.json` | 선별 탭 noise 감소 |
+| 우선 언론사가 Top3에 잘 안 오름 | `.env` `PRIORITY_PRESS_BONUS_WEIGHT` 상향 (기본 3) | Infomax 등 final 상승 |
+| near-miss `important` 많음 | `query.json`, 가점·프롬프트 | 누락 감소·Top3 교체 여부 |
 | exact만 문제 | 보통 threshold 아님 — 본문 정규화/수집 이슈 점검 | — |
 
 **Threshold sweep (필요할 때만)**
@@ -392,8 +394,15 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 |------|------|
 | `query.json` | 카테고리별 검색 키워드 |
 | `press.json` | 허용 언론사 도메인 → 언론사명 |
-| `priority_press.json` | 도메인별 가점 (1~5) |
+| `priority_press.json` | 도메인별 가점 **등급** (1~5). 실제 `bonus_score` = 등급 × `PRIORITY_PRESS_BONUS_WEIGHT`(기본 3 → 인포맥스 +15) |
 | `noise_keyword.json` | 제목 노이즈 키워드 |
+
+### 스코어링 (Step 7–8)
+
+- **base_score**: 카테고리 내 AI 순위를 `round(100 × (N−idx) / N)`으로 **1~100** 정규화. 기사 수 N과 무관.
+- **bonus_score**: `priority_press` × weight (저장·Admin에 보이는 값).
+- **final_score**: base + bonus. 정렬은 `(-final, -bonus, ai_rank, search_order)`.
+- 정수 퍼센타일로 **base/final이 같아도** 순서는 `ai_rank`→`search_order`로 결정적 (랜덤 아님).
 
 ### `news_crawler/prompts.py` — AI 프롬프트
 
@@ -417,6 +426,7 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 
 ```bash
 python tests/test_formatter.py    # 메시지 포맷 확인
+python tests/test_scoring.py      # 퍼센타일 base · priority weight
 python main.py --dry-run          # 전체 파이프라인 (전송 없음)
 python tests/test_telegram.py     # 텔레그램 1통 테스트
 ```

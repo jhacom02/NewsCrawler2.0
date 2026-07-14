@@ -5,13 +5,37 @@
     selection: null,
     dirtyDedupe: false,
     dirtySelection: false,
+    filters: {
+      dedupe: {
+        categories: new Set(),
+        sources: new Set(),
+        labels: new Set(),
+        open: null,
+      },
+      selection: {
+        categories: new Set(),
+        sources: new Set(),
+        labels: new Set(),
+        open: null,
+      },
+    },
   };
 
   const $ = (id) => document.getElementById(id);
   const dateSelect = $("dateSelect");
   const dedupeList = $("dedupeList");
   const selectionList = $("selectionList");
+  const dedupeFiltersEl = $("dedupeFilters");
+  const selectionFiltersEl = $("selectionFilters");
   const kpiBox = $("kpiBox");
+
+  const DEDUPE_LABELS = ["duplicate", "not_duplicate", "unsure", "not_labeled"];
+  const SELECTION_LABELS = [
+    "important",
+    "not_important",
+    "unsure",
+    "not_labeled",
+  ];
 
   function setStatus(el, text) {
     $(el).textContent = text || "";
@@ -40,7 +64,7 @@
 
   function linkHtml(url) {
     if (!url) return "";
-    return `<a href="${esc(url)}" target="_blank" rel="noopener">원문</a>`;
+    return `<a href="${esc(url)}" target="_blank" rel="noopener">link</a>`;
   }
 
   function metaItem(label, value) {
@@ -83,29 +107,187 @@
       .join("");
   }
 
-  function renderDedupe() {
+  function normalizeSelectionLabel(label) {
+    const legacy = {
+      must_read: "important",
+      ok: "important",
+      missed: "important",
+      skip: "not_important",
+    };
+    if (!label) return "";
+    return legacy[label] || label;
+  }
+
+  function effectiveLabel(raw, kind) {
+    if (kind === "selection") {
+      return normalizeSelectionLabel(raw) || "not_labeled";
+    }
+    return (raw || "").trim() || "not_labeled";
+  }
+
+  function uniqueSorted(values) {
+    return [...new Set(values.filter((v) => v != null && String(v) !== ""))].sort(
+      (a, b) => String(a).localeCompare(String(b), "ko")
+    );
+  }
+
+  function toggleSetValue(set, value) {
+    if (set.has(value)) set.delete(value);
+    else set.add(value);
+  }
+
+  function dedupeItemMatches(item) {
+    const f = state.filters.dedupe;
+    const category = (item.candidate && item.candidate.category) || "";
+    const source = item.source || "";
+    const label = effectiveLabel(item.human_label, "dedupe");
+
+    if (f.categories.size && !f.categories.has(category)) return false;
+    if (f.sources.size && !f.sources.has(source)) return false;
+    if (f.labels.size && !f.labels.has(label)) return false;
+    return true;
+  }
+
+  function selectionRowMatches(catName, sourceLabel, row) {
+    const f = state.filters.selection;
+    const label = effectiveLabel(row.human_label, "selection");
+    if (f.categories.size && !f.categories.has(catName)) return false;
+    if (f.sources.size && !f.sources.has(sourceLabel)) return false;
+    if (f.labels.size && !f.labels.has(label)) return false;
+    return true;
+  }
+
+  function countSelectionArticles(cats) {
+    return cats.reduce(
+      (n, c) => n + (c.selected || []).length + (c.near_miss || []).length,
+      0
+    );
+  }
+
+  function dropdownHtml(scope, key, options, selectedSet) {
+    if (!options.length) {
+      return `<div class="filter-menu" data-scope="${esc(scope)}" data-key="${esc(
+        key
+      )}"><div class="filter-option" disabled>no options</div></div>`;
+    }
+    return `<div class="filter-menu ${
+      state.filters[scope].open === key ? "open" : ""
+    }" data-scope="${esc(scope)}" data-key="${esc(key)}">
+      ${options
+        .map(
+          (opt) =>
+            `<button type="button" class="filter-option ${
+              selectedSet.has(opt) ? "selected" : ""
+            }" data-scope="${esc(scope)}" data-key="${esc(key)}" data-value="${esc(
+              opt
+            )}">${esc(opt)}</button>`
+        )
+        .join("")}
+    </div>`;
+  }
+
+  function pillWrap(scope, key, title, selectedSet, options) {
+    const count = selectedSet.size;
+    const has = count > 0;
+    const open = state.filters[scope].open === key;
+    return `<div class="filter-pill-wrap">
+      <button type="button" class="filter-pill ${has ? "has-value" : ""} ${
+        open ? "active" : ""
+      }" data-scope="${esc(scope)}" data-filter-toggle="${esc(key)}">
+        ${esc(title)}${has ? `<span class="pill-count">(${count})</span>` : ""}
+      </button>
+      ${dropdownHtml(scope, key, options, selectedSet)}
+    </div>`;
+  }
+
+  function renderDedupeFilters() {
+    if (!dedupeFiltersEl) return;
     if (!state.dedupe) {
-      dedupeList.innerHTML = `<div class="empty">dedupe_review.json 없음</div>`;
+      dedupeFiltersEl.innerHTML = "";
       return;
     }
     const items = state.dedupe.items || [];
+    const f = state.filters.dedupe;
+    const categories = uniqueSorted(
+      items.map((i) => (i.candidate && i.candidate.category) || "")
+    );
+    const sources = uniqueSorted(items.map((i) => i.source || ""));
+
+    dedupeFiltersEl.innerHTML = [
+      pillWrap("dedupe", "categories", "Category", f.categories, categories),
+      pillWrap("dedupe", "sources", "Source", f.sources, sources),
+      pillWrap("dedupe", "labels", "Label", f.labels, DEDUPE_LABELS),
+    ].join("");
+  }
+
+  function renderSelectionFilters() {
+    if (!selectionFiltersEl) return;
+    if (!state.selection) {
+      selectionFiltersEl.innerHTML = "";
+      return;
+    }
+    const cats = state.selection.categories || [];
+    const f = state.filters.selection;
+    const categories = uniqueSorted(cats.map((c) => c.category || ""));
+    const sources = ["selected", "near_miss"];
+
+    selectionFiltersEl.innerHTML = [
+      pillWrap("selection", "categories", "Category", f.categories, categories),
+      pillWrap("selection", "sources", "Source", f.sources, sources),
+      pillWrap("selection", "labels", "Label", f.labels, SELECTION_LABELS),
+    ].join("");
+  }
+
+  function updateDedupeStatus(visibleCount, total) {
+    const dirty = state.dirtyDedupe ? " · unsaved" : "";
+    const filterNote =
+      visibleCount !== total ? ` · ${visibleCount} showing` : "";
     setStatus(
       "dedupeStatus",
-      `${items.length} pairs` + (state.dirtyDedupe ? " · 미저장" : "")
+      `${total} pairs${filterNote}${dirty}`
     );
+  }
+
+  function updateSelectionStatus(visibleArticles, totalArticles, catCount) {
+    const dirty = state.dirtySelection ? " · unsaved" : "";
+    const filterNote =
+      visibleArticles !== totalArticles
+        ? ` · showing ${visibleArticles}`
+        : "";
+    setStatus(
+      "selectionStatus",
+      `${catCount} categories · ${totalArticles} articles${filterNote}${dirty}`
+    );
+  }
+
+  function renderDedupe() {
+    if (!state.dedupe) {
+      dedupeList.innerHTML = `<div class="empty">dedupe_review.json 없음</div>`;
+      renderDedupeFilters();
+      return;
+    }
+    const items = state.dedupe.items || [];
+    renderDedupeFilters();
     if (!items.length) {
+      updateDedupeStatus(0, 0);
       dedupeList.innerHTML = `<div class="empty">항목 없음</div>`;
       return;
     }
-    dedupeList.innerHTML = items
+
+    let visible = 0;
+    const html = items
       .map((item, idx) => {
+        const show = dedupeItemMatches(item);
+        if (show) visible += 1;
         const buttons = labelButtons(
           ["duplicate", "not_duplicate", "unsure"],
           item.human_label,
           { "data-kind": "dedupe", "data-idx": String(idx) }
         );
         return `
-          <article class="pair" data-idx="${idx}">
+          <article class="pair" data-idx="${idx}" style="${
+            show ? "" : "display:none"
+          }">
             <div class="pair-meta">
               ${metaItem("#", idx + 1)}
               ${metaItem("source", item.source)}
@@ -123,27 +305,27 @@
           </article>`;
       })
       .join("");
-  }
 
-  function normalizeSelectionLabel(label) {
-    if (label === "missed") return "must_read";
-    return label || "";
+    updateDedupeStatus(visible, items.length);
+    dedupeList.innerHTML = html;
   }
 
   function renderSelection() {
     if (!state.selection) {
       selectionList.innerHTML = `<div class="empty">selection_review.json 없음</div>`;
+      renderSelectionFilters();
       return;
     }
     const cats = state.selection.categories || [];
-    setStatus(
-      "selectionStatus",
-      `${cats.length} categories` + (state.dirtySelection ? " · 미저장" : "")
-    );
+    const totalArticles = countSelectionArticles(cats);
+    renderSelectionFilters();
     if (!cats.length) {
+      updateSelectionStatus(0, 0, 0);
       selectionList.innerHTML = `<div class="empty">항목 없음</div>`;
       return;
     }
+
+    let visibleArticles = 0;
     selectionList.innerHTML = cats
       .map((cat, cIdx) => {
         const blocks = [
@@ -154,10 +336,16 @@
             if (!rows.length) return "";
             return rows
               .map((row, rIdx) => {
+                const show = selectionRowMatches(
+                  cat.category,
+                  sourceLabel,
+                  row
+                );
+                if (show) visibleArticles += 1;
                 const rank = rIdx + 1;
                 const current = normalizeSelectionLabel(row.human_label);
                 const buttons = labelButtons(
-                  ["must_read", "ok", "skip"],
+                  ["important", "not_important", "unsure"],
                   current,
                   {
                     "data-kind": "selection",
@@ -169,7 +357,7 @@
                 const heading =
                   kind === "selected" ? `Top #${rank}` : `Near-miss #${rank}`;
                 return `
-                  <article class="pair">
+                  <article class="pair" style="${show ? "" : "display:none"}">
                     <div class="pair-meta">
                       ${metaItem("source", sourceLabel)}
                       ${metaItem("ai_rank", row.ai_rank)}
@@ -188,9 +376,23 @@
               .join("");
           })
           .join("");
-        return `<div class="cat-block"><h2>${esc(cat.category)}</h2>${blocks}</div>`;
+        const anyVisible = [cat.selected || [], cat.near_miss || []].some(
+          (rows, i) =>
+            rows.some((row) =>
+              selectionRowMatches(
+                cat.category,
+                i === 0 ? "selected" : "near_miss",
+                row
+              )
+            )
+        );
+        return `<div class="cat-block" style="${
+          anyVisible ? "" : "display:none"
+        }"><h2>${esc(cat.category)}</h2>${blocks}</div>`;
       })
       .join("");
+
+    updateSelectionStatus(visibleArticles, totalArticles, cats.length);
   }
 
   function fmtPct(v) {
@@ -229,7 +431,7 @@
       const d = data.kpi.dedupe;
       const s = data.kpi.selection;
       const precisionTone = pctTone(d.precision, { goodHigh: true });
-      const okTone = pctTone(s.top3_ok_rate, { goodHigh: true });
+      const okTone = pctTone(s.top3_important_rate, { goodHigh: true });
       const missTone = pctTone(s.miss_rate, { goodHigh: false });
 
       kpiBox.className = "kpi-page";
@@ -271,14 +473,14 @@
           <section class="kpi-card">
             <header>
               <h2>중요 선별</h2>
-              <p>Top3 · near-miss human_label 기준</p>
+              <p>Top3 · near-miss — important / not_important / unsure</p>
             </header>
             <div class="kpi-hero">
               <div class="kpi-metric">
                 <span class="kpi-value ${okTone}">${fmtPct(
-                  s.top3_ok_rate
+                  s.top3_important_rate
                 )}</span>
-                <span class="kpi-label">Top3 OK rate</span>
+                <span class="kpi-label">Top3 important rate</span>
               </div>
               <div class="kpi-metric">
                 <span class="kpi-value ${missTone}">${fmtPct(
@@ -289,17 +491,23 @@
             </div>
             <ul class="kpi-rows">
               ${kpiRow("Top3 labeled", "selected에 라벨이 있는 건수", s.selected_labeled)}
-              ${kpiRow("Top3 OK / must_read", "ok + must_read", s.top3_ok)}
-              ${kpiRow("Top3 skip", "노이즈로 표시된 Top3", s.top3_skip)}
+              ${kpiRow("Top3 important", "유지·중요", s.top3_important)}
+              ${kpiRow("Top3 not_important", "노이즈", s.top3_not_important)}
+              ${kpiRow("Top3 unsure", "분모 제외", s.top3_unsure)}
               ${kpiRow(
                 "Near-miss labeled",
                 "near-miss에 라벨이 있는 건수",
                 s.near_miss_labeled
               )}
               ${kpiRow(
-                "missed (near-miss must_read)",
-                "올려야 했는데 빠진 건",
-                s.missed
+                "Near-miss important",
+                "Top3 누락으로 본 건",
+                s.near_miss_important
+              )}
+              ${kpiRow(
+                "Near-miss not_important",
+                "제외가 맞음",
+                s.near_miss_not_important
               )}
             </ul>
           </section>
@@ -310,12 +518,28 @@
     }
   }
 
+  function resetFilters() {
+    state.filters.dedupe = {
+      categories: new Set(),
+      sources: new Set(),
+      labels: new Set(),
+      open: null,
+    };
+    state.filters.selection = {
+      categories: new Set(),
+      sources: new Set(),
+      labels: new Set(),
+      open: null,
+    };
+  }
+
   async function loadDate(date) {
     state.date = date;
     state.dirtyDedupe = false;
     state.dirtySelection = false;
     state.dedupe = null;
     state.selection = null;
+    resetFilters();
     try {
       state.dedupe = await api(
         `/api/review/dedupe?date=${encodeURIComponent(date)}`
@@ -362,11 +586,57 @@
 
   dateSelect.addEventListener("change", () => loadDate(dateSelect.value));
 
+  function onFilterBarClick(e) {
+    const option = e.target.closest(".filter-option[data-value]");
+    if (option) {
+      e.stopPropagation();
+      const scope = option.dataset.scope;
+      const key = option.dataset.key;
+      const value = option.dataset.value;
+      toggleSetValue(state.filters[scope][key], value);
+      if (scope === "dedupe") renderDedupe();
+      else renderSelection();
+      return;
+    }
+
+    const toggle = e.target.closest("[data-filter-toggle]");
+    if (toggle) {
+      e.stopPropagation();
+      const scope = toggle.dataset.scope;
+      const key = toggle.dataset.filterToggle;
+      const f = state.filters[scope];
+      f.open = f.open === key ? null : key;
+      if (scope === "dedupe") renderDedupeFilters();
+      else renderSelectionFilters();
+    }
+  }
+
+  dedupeFiltersEl.addEventListener("click", onFilterBarClick);
+  selectionFiltersEl.addEventListener("click", onFilterBarClick);
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest(".filter-bar")) return;
+    let changed = false;
+    if (state.filters.dedupe.open) {
+      state.filters.dedupe.open = null;
+      changed = true;
+      renderDedupeFilters();
+    }
+    if (state.filters.selection.open) {
+      state.filters.selection.open = null;
+      changed = true;
+      renderSelectionFilters();
+    }
+    void changed;
+  });
+
   dedupeList.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-kind='dedupe']");
     if (!btn || !state.dedupe) return;
     const idx = Number(btn.dataset.idx);
-    state.dedupe.items[idx].human_label = btn.dataset.label;
+    const next = btn.dataset.label;
+    const cur = state.dedupe.items[idx].human_label || "";
+    state.dedupe.items[idx].human_label = cur === next ? "" : next;
     state.dirtyDedupe = true;
     renderDedupe();
   });
@@ -377,7 +647,9 @@
     const idx = Number(ta.dataset.idx);
     state.dedupe.items[idx].memo = ta.value;
     state.dirtyDedupe = true;
-    setStatus("dedupeStatus", `${state.dedupe.items.length} pairs · 미저장`);
+    const items = state.dedupe.items || [];
+    const visible = items.filter(dedupeItemMatches).length;
+    updateDedupeStatus(visible, items.length);
   });
 
   selectionList.addEventListener("click", (e) => {
@@ -386,7 +658,10 @@
     const cIdx = Number(btn.dataset.cidx);
     const rIdx = Number(btn.dataset.ridx);
     const kind = btn.dataset.skind;
-    state.selection.categories[cIdx][kind][rIdx].human_label = btn.dataset.label;
+    const next = btn.dataset.label;
+    const row = state.selection.categories[cIdx][kind][rIdx];
+    const cur = normalizeSelectionLabel(row.human_label);
+    row.human_label = cur === next ? "" : next;
     state.dirtySelection = true;
     renderSelection();
   });
@@ -399,10 +674,17 @@
     const kind = ta.dataset.skind;
     state.selection.categories[cIdx][kind][rIdx].memo = ta.value;
     state.dirtySelection = true;
-    setStatus(
-      "selectionStatus",
-      `${state.selection.categories.length} categories · 미저장`
-    );
+    const cats = state.selection.categories || [];
+    let visible = 0;
+    for (const cat of cats) {
+      for (const row of cat.selected || []) {
+        if (selectionRowMatches(cat.category, "selected", row)) visible += 1;
+      }
+      for (const row of cat.near_miss || []) {
+        if (selectionRowMatches(cat.category, "near_miss", row)) visible += 1;
+      }
+    }
+    updateSelectionStatus(visible, countSelectionArticles(cats), cats.length);
   });
 
   $("saveDedupe").addEventListener("click", async () => {
@@ -414,7 +696,8 @@
         body: JSON.stringify({ items: state.dedupe.items }),
       });
       state.dirtyDedupe = false;
-      setStatus("dedupeStatus", `${state.dedupe.items.length} pairs · 저장됨`);
+      const items = state.dedupe.items || [];
+      updateDedupeStatus(items.filter(dedupeItemMatches).length, items.length);
     } catch (err) {
       setStatus("dedupeStatus", `저장 실패: ${err.message}`);
     }
@@ -432,10 +715,9 @@
         }
       );
       state.dirtySelection = false;
-      setStatus(
-        "selectionStatus",
-        `${state.selection.categories.length} categories · 저장됨`
-      );
+      const cats = state.selection.categories || [];
+      const total = countSelectionArticles(cats);
+      updateSelectionStatus(total, total, cats.length);
     } catch (err) {
       setStatus("selectionStatus", `저장 실패: ${err.message}`);
     }

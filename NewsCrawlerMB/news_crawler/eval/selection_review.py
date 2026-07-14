@@ -8,9 +8,13 @@ from news_crawler.models import Article, active_articles
 _NEAR_MISS_N = 3
 _PREVIEW_CHARS = 400
 
-# UI labels: must_read | ok | skip
-# near-miss의 must_read = Top3 누락(구 missed)
-_LEGACY_LABELS = {"missed": "must_read"}
+# UI labels: important | not_important | unsure
+_LEGACY_LABELS = {
+    "must_read": "important",
+    "ok": "important",
+    "missed": "important",
+    "skip": "not_important",
+}
 
 
 def _preview(text: str | None) -> str:
@@ -22,7 +26,7 @@ def _preview(text: str | None) -> str:
     return text[:_PREVIEW_CHARS] + "..."
 
 
-def _normalize_label(label: str) -> str:
+def normalize_selection_label(label: str) -> str:
     label = (label or "").strip()
     return _LEGACY_LABELS.get(label, label)
 
@@ -69,7 +73,9 @@ def _merge_labels(
         for kind in ("selected", "near_miss"):
             for row in cat.get(kind) or []:
                 labels[_row_key(name, kind, str(row.get("article_id") or ""))] = {
-                    "human_label": _normalize_label(str(row.get("human_label") or "")),
+                    "human_label": normalize_selection_label(
+                        str(row.get("human_label") or "")
+                    ),
                     "memo": str(row.get("memo") or ""),
                 }
     for cat in categories:
