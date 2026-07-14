@@ -90,7 +90,6 @@ def _sort_category_with_ai(
         max_output_tokens=settings.ai_sort_max_output_tokens,
         category=category,
         article_count=len(items),
-        allow_retry=True,
     )
     if not content:
         logger.info(f"  AI sort 실패 ({category}): {error}")

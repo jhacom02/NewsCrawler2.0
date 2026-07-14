@@ -103,8 +103,9 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 
 - **AI 호출은 Step 6, 10에서만** 발생합니다.
 - AI 정렬: 카테고리당 최대 1회 batch 호출 (기사 1건이면 AI 미호출, rank=1)
-- AI 요약: Top3 선정 후 최대 21건만, 기사당 1회 호출 (실패 시 재시도 없음)
-- 일일 AI 예산(최소 안전장치): `MAX_DAILY_AI_CALLS`(HTTP 시도 횟수), `MAX_DAILY_AI_TOTAL_TOKENS`(성공 응답의 실제 usage만 합산). 실패 요청은 호출 횟수만 차감하고 토큰 한도에는 영향 없음
+- AI 요약: Top3 선정 후 최대 21건만, 기사당 1회 논리 호출 (`OPENAI_MAX_RETRIES` 내 429/5xx 백오프 재시도)
+- OpenAI 요청 pacing: `OPENAI_MIN_INTERVAL_SEC` 간격 + `Retry-After`/exponential backoff. `insufficient_quota`는 재시도하지 않음
+- 일일 AI 예산(최소 안전장치): `MAX_DAILY_AI_CALLS`(논리 요청 성공·최종 실패 1회당 1), `MAX_DAILY_AI_TOTAL_TOKENS`(성공 응답의 실제 usage만 합산). 중간 429 재시도는 CALLS에 미차감
 - 쿼리/기사/AI 요청 실패가 전체 실행을 중단하지 않습니다.
 
 ---
@@ -241,6 +242,8 @@ python tests/test_telegram.py     # 텔레그램 1통 테스트
 | 단계별 처리 건수 | `logs/log_YYYY-MM-DD.txt` |
 | 중간 데이터 | `results/YYYY-MM-DD/*.json` |
 | AI 사용량 | `results/YYYY-MM-DD/ai_usage.json` |
+| AI `http_429` / rate limit | 로그 `[AI] retryable http_429`·`Retry-After` sleep 후 회복 여부. 지속 시 `OPENAI_MIN_INTERVAL_SEC` 상향 |
+| AI `quota_exceeded` | `ai_usage.json` error + OpenAI 계정 잔액/티어 (코드 재시도로 해결 불가) |
 | 텔레그램 실패 | 로그 + `logs/telegram_failed_*.txt` |
 | AI 요약 fallback | 로그 (`AI summary fallback`) |
 | 검색 0건 | NAVER API 키, `query.json` 확인 |

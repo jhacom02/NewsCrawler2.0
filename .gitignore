@@ -39,5 +39,7 @@ output/
 downloads/
 results/
 
-# Cursor
-.cursor/
+# Cursor (rules는 공유, 나머지 로컬만)
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**

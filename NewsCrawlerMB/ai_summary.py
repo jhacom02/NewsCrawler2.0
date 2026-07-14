@@ -59,7 +59,6 @@ def _summarize_one(
         max_output_tokens=settings.ai_summary_max_output_tokens,
         category=article.category,
         article_count=1,
-        allow_retry=False,
     )
 
     if content:
