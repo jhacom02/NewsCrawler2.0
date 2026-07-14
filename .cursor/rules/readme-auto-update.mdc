@@ -1,0 +1,32 @@
+---
+description: 코드·구조 변경 시 README.md 자동 동기화
+alwaysApply: true
+---
+
+# README Auto-Update
+
+프로젝트 루트 `README.md`는 현재 동작의 단일 문서다. **기능·구조·설정을 바꾸는 작업이 끝나면 같은 턴에 README를 갱신한다.** 사용자가 "README는 건드리지 마"라고 명시한 경우만 예외.
+
+## Always sync when you change
+
+| Change | README section |
+|--------|----------------|
+| 파일 추가/이동/삭제·역할 변경 | 프로젝트 구조 |
+| Step 추가·순서·모듈·JSON 파일명 | 파이프라인 표 + 결과 JSON 목록 |
+| CLI (`--dry-run` 등) | 빠른 시작 · 실행 |
+| `.env` / threshold / AI 예산 정책 | 설정 · 설계 원칙 |
+| `config/*.json` 스키마·용도 | `config/*.json` 표 |
+| `Article` 필드 | Article 필드 |
+| 텔레그램 포맷·분할 규칙 | 텔레그램 메시지 형식 |
+| 스케줄러·테스트·장애 대응 절차 | 해당 절 |
+
+## How
+
+- README에 이미 있는 절·표·코드펜스 형식을 유지하고 **틀린 부분만** 고친다
+- 구조 트리는 실제 디렉터리와 일치시킬 것 (예: `dedupe.py` vs README 오타)
+- 구현만 하고 README를 남기지 말 것 — 커밋 전 자체 체크: "README와 코드가 같은가?"
+
+## Do not
+
+- 마케팅 문구·미구현 로드맵을 README에 넣지 않는다
+- 시크릿·절대 경로의 개인 `.env` 값을 문서에 넣지 않는다 (경로는 `.env.example` 스타일만)

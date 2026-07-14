@@ -1,0 +1,28 @@
+---
+description: .env / settings / config JSON 설정 분리
+globs: NewsCrawlerMB/{settings.py,.env.example,config/**/*.json}
+alwaysApply: false
+---
+
+# Config & Env
+
+## Split of concerns
+
+| Kind | Where |
+|------|--------|
+| 숫자·경로·API 키·플래그 | `.env` → `settings.Settings` (frozen dataclass) |
+| 검색 키워드·언론사·가점·노이즈 | `config/query.json`, `press.json`, `priority_press.json`, `noise_keyword.json` |
+| AI 프롬프트·스키마 | `prompts.py` |
+
+## When changing settings
+
+1. `Settings` 필드 + `load_settings()` 파싱 추가
+2. `.env.example`에 키·주석·기본값 동기화 (실제 `.env`는 커밋 금지)
+3. README「설정」/관련 표에 새 의미가 있으면 반영
+
+## Config JSON
+
+- `query.json` 키 순서가 텔레그램 카테고리 순서
+- `press.json`: domain → 언론사명
+- `priority_press.json`: domain → 가점 1~5
+- 새 카테고리/도메인 추가는 JSON만으로 가능하면 코드 변경 최소화

@@ -58,6 +58,10 @@ class Settings:
     openai_model: str
     openai_timeout: int
     openai_temperature: float
+    openai_min_interval_sec: float
+    openai_max_retries: int
+    openai_backoff_base_sec: float
+    openai_backoff_max_sec: float
 
     max_sort_titles_per_category: int
     max_title_chars_for_ai: int
@@ -119,6 +123,10 @@ def load_settings() -> Settings:
         openai_model=_env_str("OPENAI_MODEL", "gpt-4o-mini"),
         openai_timeout=_env_int("OPENAI_TIMEOUT", 30),
         openai_temperature=_env_float("OPENAI_TEMPERATURE", 0.1),
+        openai_min_interval_sec=_env_float("OPENAI_MIN_INTERVAL_SEC", 1.2),
+        openai_max_retries=_env_int("OPENAI_MAX_RETRIES", 3),
+        openai_backoff_base_sec=_env_float("OPENAI_BACKOFF_BASE_SEC", 2.0),
+        openai_backoff_max_sec=_env_float("OPENAI_BACKOFF_MAX_SEC", 60.0),
         max_sort_titles_per_category=_env_int("MAX_SORT_TITLES_PER_CATEGORY", 80),
         max_title_chars_for_ai=_env_int("MAX_TITLE_CHARS_FOR_AI", 120),
         max_body_chars_for_ai=_env_int("MAX_BODY_CHARS_FOR_AI", 7000),
