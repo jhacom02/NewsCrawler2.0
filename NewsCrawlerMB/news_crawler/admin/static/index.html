@@ -8,15 +8,15 @@
 </head>
 <body>
   <header class="top">
-    <h1>NewsCrawler Review</h1>
+    <h1>FICCNewsCrawler Review</h1>
     <label>
-      날짜
+      Date
       <select id="dateSelect"></select>
     </label>
-    <nav class="tabs">
-      <button type="button" class="tab active" data-tab="dedupe">중복</button>
-      <button type="button" class="tab" data-tab="selection">선별</button>
-      <button type="button" class="tab" data-tab="summary">요약</button>
+    <nav class="tabs" aria-label="Review tabs">
+      <button type="button" class="tab active" data-tab="dedupe">Duplicate</button>
+      <button type="button" class="tab" data-tab="selection">Selection</button>
+      <button type="button" class="tab" data-tab="summary">KPI Summary</button>
     </nav>
   </header>
 
@@ -24,16 +24,18 @@
     <section id="panel-dedupe" class="panel active">
       <div class="toolbar">
         <span id="dedupeStatus" class="status"></span>
-        <button type="button" id="saveDedupe" class="primary">저장</button>
+        <button type="button" id="saveDedupe" class="primary">Save</button>
       </div>
+      <div id="dedupeFilters" class="filter-bar" aria-label="Duplicate filters"></div>
       <div id="dedupeList" class="list"></div>
     </section>
 
     <section id="panel-selection" class="panel">
       <div class="toolbar">
         <span id="selectionStatus" class="status"></span>
-        <button type="button" id="saveSelection" class="primary">저장</button>
+        <button type="button" id="saveSelection" class="primary">Save</button>
       </div>
+      <div id="selectionFilters" class="filter-bar" aria-label="Selection filters"></div>
       <div id="selectionList" class="list"></div>
     </section>
 

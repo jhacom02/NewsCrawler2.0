@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from news_crawler.eval.selection_review import normalize_selection_label
 from news_crawler.settings import BASE_DIR, load_settings
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -123,48 +124,57 @@ def _kpi_from_reviews(dedupe: dict[str, Any] | None, selection: dict[str, Any] |
 
     sel_kpi: dict[str, Any] = {
         "selected_labeled": 0,
-        "top3_ok": 0,
-        "top3_must_read": 0,
-        "top3_skip": 0,
-        "top3_ok_rate": None,
+        "top3_important": 0,
+        "top3_not_important": 0,
+        "top3_unsure": 0,
+        "top3_important_rate": None,
         "near_miss_labeled": 0,
-        "missed": 0,
+        "near_miss_important": 0,
+        "near_miss_not_important": 0,
+        "near_miss_unsure": 0,
         "miss_rate": None,
     }
     if selection:
-        ok_or_must = 0
+        decided_selected = 0
+        important_selected = 0
+        decided_near = 0
+        important_near = 0
         for cat in selection.get("categories") or []:
             for row in cat.get("selected") or []:
-                label = str(row.get("human_label") or "").strip()
-                if label == "missed":
-                    label = "must_read"
+                label = normalize_selection_label(str(row.get("human_label") or ""))
                 if not label:
                     continue
                 sel_kpi["selected_labeled"] += 1
-                if label in {"ok", "must_read"}:
-                    ok_or_must += 1
-                    sel_kpi["top3_ok"] += 1
-                    if label == "must_read":
-                        sel_kpi["top3_must_read"] += 1
-                elif label == "skip":
-                    sel_kpi["top3_skip"] += 1
+                if label == "important":
+                    sel_kpi["top3_important"] += 1
+                    important_selected += 1
+                    decided_selected += 1
+                elif label == "not_important":
+                    sel_kpi["top3_not_important"] += 1
+                    decided_selected += 1
+                elif label == "unsure":
+                    sel_kpi["top3_unsure"] += 1
             for row in cat.get("near_miss") or []:
-                label = str(row.get("human_label") or "").strip()
-                if label == "missed":
-                    label = "must_read"
+                label = normalize_selection_label(str(row.get("human_label") or ""))
                 if not label:
                     continue
                 sel_kpi["near_miss_labeled"] += 1
-                # near-miss에서 must_read = Top3 누락
-                if label == "must_read":
-                    sel_kpi["missed"] += 1
-        if sel_kpi["selected_labeled"]:
-            sel_kpi["top3_ok_rate"] = round(
-                ok_or_must / sel_kpi["selected_labeled"], 4
+                if label == "important":
+                    sel_kpi["near_miss_important"] += 1
+                    important_near += 1
+                    decided_near += 1
+                elif label == "not_important":
+                    sel_kpi["near_miss_not_important"] += 1
+                    decided_near += 1
+                elif label == "unsure":
+                    sel_kpi["near_miss_unsure"] += 1
+        if decided_selected:
+            sel_kpi["top3_important_rate"] = round(
+                important_selected / decided_selected, 4
             )
-        near_total = sel_kpi["near_miss_labeled"]
-        if near_total:
-            sel_kpi["miss_rate"] = round(sel_kpi["missed"] / near_total, 4)
+        if decided_near:
+            # near-miss important = Top3 누락
+            sel_kpi["miss_rate"] = round(important_near / decided_near, 4)
 
     return {"dedupe": dedupe_kpi, "selection": sel_kpi}
 

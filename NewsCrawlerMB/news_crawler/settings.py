@@ -52,6 +52,8 @@ class Settings:
     body_dedupe_shadow_enabled: bool
     body_dedupe_shadow_threshold: float
 
+    priority_press_bonus_weight: int
+
     category_top_n: int
     max_summary_articles: int
     summary_sentence_count: int
@@ -120,6 +122,7 @@ def load_settings() -> Settings:
         body_nearest_neighbors=_env_int("BODY_NEAREST_NEIGHBORS", 10),
         body_dedupe_shadow_enabled=_env_bool("BODY_DEDUPE_SHADOW_ENABLED", True),
         body_dedupe_shadow_threshold=_env_float("BODY_DEDUPE_SHADOW_THRESHOLD", 0.84),
+        priority_press_bonus_weight=_env_int("PRIORITY_PRESS_BONUS_WEIGHT", 3),
         category_top_n=_env_int("CATEGORY_TOP_N", 3),
         max_summary_articles=_env_int("MAX_SUMMARY_ARTICLES", 21),
         summary_sentence_count=_env_int("SUMMARY_SENTENCE_COUNT", 3),
