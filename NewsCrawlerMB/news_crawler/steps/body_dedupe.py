@@ -213,10 +213,36 @@ def _build_tfidf_vectors(
     return vectors
 
 
+def _mark_duplicate(
+    article: Article,
+    *,
+    reason: str,
+    representative_id: str,
+    similarity: float | None,
+    shadow: bool,
+) -> None:
+    if shadow:
+        article.drop_candidate = True
+        article.drop_reason_candidate = reason
+        article.duplicate_of_candidate = representative_id
+        if similarity is not None:
+            article.body_tfidf_score = round(similarity, 4)
+        return
+    article.drop = True
+    article.drop_reason = reason
+    article.duplicate_of = representative_id
+    if similarity is not None:
+        article.body_tfidf_score = round(similarity, 4)
+    article.body = None
+
+
 def _tfidf_dedupe_group(
     group: list[Article],
     settings: Settings,
     priority_press: dict[str, int],
+    *,
+    threshold: float,
+    shadow: bool = False,
 ) -> tuple[int, int]:
     """한 카테고리에 대해 TF-IDF + top-k NN + Union-Find 중복 제거."""
     n = len(group)
@@ -249,7 +275,7 @@ def _tfidf_dedupe_group(
                 continue
             pair_similarity[(i, j)] = similarity
             candidate_pairs += 1
-            if similarity >= settings.body_tfidf_cosine_threshold:
+            if similarity >= threshold:
                 uf.union(i, j)
 
     del vectors, inverted
@@ -277,11 +303,13 @@ def _tfidf_dedupe_group(
             left, right = (idx, rep_idx) if idx < rep_idx else (rep_idx, idx)
             similarity = pair_similarity.get((left, right), 0.0)
 
-            article.drop = True
-            article.drop_reason = "body_tfidf_duplicate"
-            article.body_tfidf_score = round(similarity, 4)
-            article.duplicate_of = representative.article_id
-            article.body = None
+            _mark_duplicate(
+                article,
+                reason="body_tfidf_duplicate",
+                representative_id=representative.article_id,
+                similarity=similarity,
+                shadow=shadow,
+            )
             dropped += 1
 
     return candidate_pairs, dropped
@@ -291,15 +319,32 @@ def dedupe_by_body(
     articles: list[Article],
     settings: Settings,
     logger: PipelineLogger,
+    *,
+    shadow: bool = False,
+    threshold: float | None = None,
 ) -> list[Article]:
     started = time.perf_counter()
     priority_press = load_json_config(settings.config_dir / "priority_press.json")
+    mode = "shadow" if shadow else "live"
+    cosine_threshold = (
+        threshold
+        if threshold is not None
+        else (
+            settings.body_dedupe_shadow_threshold
+            if shadow
+            else settings.body_tfidf_cosine_threshold
+        )
+    )
 
     input_active = count_active(articles)
-    logger.info(f"[Step 5] body dedupe start: input={input_active}")
+    logger.info(
+        f"[Step 5] body dedupe start ({mode}): input={input_active}, "
+        f"threshold={cosine_threshold}"
+    )
 
-    _release_dropped_bodies(articles)
-    gc.collect()
+    if not shadow:
+        _release_dropped_bodies(articles)
+        gc.collect()
 
     failed_low_quality_dropped = 0
     exact_duplicate_dropped = 0
@@ -348,10 +393,13 @@ def dedupe_by_body(
         for article in group:
             if article.article_id == representative.article_id:
                 continue
-            article.drop = True
-            article.drop_reason = "body_exact_duplicate"
-            article.duplicate_of = representative.article_id
-            article.body = None
+            _mark_duplicate(
+                article,
+                reason="body_exact_duplicate",
+                representative_id=representative.article_id,
+                similarity=None,
+                shadow=shadow,
+            )
             exact_duplicate_dropped += 1
 
     del hash_groups, valid_articles
@@ -366,7 +414,6 @@ def dedupe_by_body(
         for article in hash_survivors:
             by_category[article.category].append(article)
 
-        # 큰 카테고리부터 처리해 조기 본문 해제로 메모리를 확보한다.
         categories = sorted(
             by_category.items(),
             key=lambda item: len(item[1]),
@@ -376,7 +423,13 @@ def dedupe_by_body(
         for category, group in categories:
             if len(group) < 2:
                 continue
-            pairs, dropped = _tfidf_dedupe_group(group, settings, priority_press)
+            pairs, dropped = _tfidf_dedupe_group(
+                group,
+                settings,
+                priority_press,
+                threshold=cosine_threshold,
+                shadow=shadow,
+            )
             tfidf_candidate_pairs += pairs
             tfidf_duplicate_dropped += dropped
             logger.info(
@@ -397,7 +450,7 @@ def dedupe_by_body(
     logger.info(f"[Step 5] tfidf candidate pairs={tfidf_candidate_pairs}")
     logger.info(f"[Step 5] tfidf duplicate dropped={tfidf_duplicate_dropped}")
     logger.info(
-        f"[Step 5] body dedupe done: output={output_active}, elapsed={elapsed:.1f}s"
+        f"[Step 5] body dedupe done ({mode}): output={output_active}, elapsed={elapsed:.1f}s"
     )
 
     return articles

@@ -23,7 +23,18 @@ NewsCrawlerMB/
     ├── results/
     │   └── YYYY-MM-DD/
     │       ├── 01_search_raw.json
-    │       ├── ...
+    │       ├── 02_hard_filtered.json
+    │       ├── 03_title_deduped.json
+    │       ├── 04_article_text_saved.json
+    │       ├── 05_body_deduped.json
+    │       ├── 05_body_dedupe_shadow.json
+    │       ├── dedupe_review.json
+    │       ├── 06_ai_sorted.json
+    │       ├── 07_scored.json
+    │       ├── 08_bonus_scored.json
+    │       ├── 09_top3_selected.json
+    │       ├── selection_review.json
+    │       ├── 10_ai_summarized.json
     │       ├── 11_telegram_payload.json
     │       └── ai_usage.json
     ├── tests/
@@ -36,6 +47,8 @@ NewsCrawlerMB/
         ├── logger.py              # 단계별 로깅
         ├── storage.py             # results JSON 저장
         ├── prompts.py             # AI 정렬/요약 프롬프트
+        ├── admin/                 # 로컬 품질 리뷰 HTML UI
+        ├── eval/                  # review JSON 생성 · threshold sweep
         ├── ai/
         │   ├── client.py          # OpenAI 호출 + 일일 예산
         │   ├── sort.py            # Step 6 AI 정렬
@@ -45,7 +58,7 @@ NewsCrawlerMB/
         │   ├── hard_filter.py     # Step 2
         │   ├── dedupe.py          # Step 3 제목 중복 제거
         │   ├── body_fetcher.py    # Step 4
-        │   ├── body_dedupe.py     # Step 5
+        │   ├── body_dedupe.py     # Step 5 live + shadow
         │   ├── scoring.py         # Step 7/8
         │   └── top_select.py      # Step 9
         └── output/
@@ -97,11 +110,11 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 | 2 | `news_crawler.steps.hard_filter` | 허용 언론사, 노이즈 키워드, 빈 제목/링크, 광고·포토·영상 기사 제거 |
 | 3 | `news_crawler.steps.dedupe` | 제목 기준 SequenceMatcher + Jaccard 중복 제거 |
 | 4 | `news_crawler.steps.body_fetcher` | trafilatura 원문 추출 (`failed` / `low quality` 표시) |
-| 5 | `news_crawler.steps.body_dedupe` | SHA256 exact hash → char n-gram TF-IDF + NearestNeighbors 중복 제거 |
+| 5 | `news_crawler.steps.body_dedupe` | Live: SHA256 exact → TF-IDF 중복 drop → `05_body_deduped.json`. Shadow(병렬): 낮은 threshold 후보만 마킹 → `05_body_dedupe_shadow.json` + `dedupe_review.json` |
 | 6 | `news_crawler.ai.sort` | 카테고리별 batch AI 정렬 (제목만 전달) |
 | 7 | `news_crawler.steps.scoring` | AI rank 역순 기본 점수 부여 |
 | 8 | `news_crawler.steps.scoring` | priority press 가점 합산 및 재정렬 |
-| 9 | `news_crawler.steps.top_select` | 카테고리별 Top 3 선정 (최대 21건) |
+| 9 | `news_crawler.steps.top_select` | 카테고리별 Top 3 선정 (최대 21건) → `selection_review.json` |
 | 10 | `news_crawler.ai.summary` | AI 3문장 요약 (실패 시 본문 첫 문장 최대 100자+`...` fallback 또는 `[]`) |
 | 11 | `news_crawler.output.formatter` + `telegram_sender` | 텔레그램 메시지 생성 및 전송 |
 
@@ -132,10 +145,13 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 03_title_deduped.json
 04_article_text_saved.json
 05_body_deduped.json
+05_body_dedupe_shadow.json
+dedupe_review.json
 06_ai_sorted.json
 07_scored.json
 08_bonus_scored.json
 09_top3_selected.json
+selection_review.json
 10_ai_summarized.json
 11_telegram_payload.json
 ai_usage.json
@@ -167,9 +183,175 @@ ai_usage.json
   "body_tfidf_score": null,
   "duplicate_of": null,
   "drop": false,
-  "drop_reason": null
+  "drop_reason": null,
+  "drop_candidate": false,
+  "drop_reason_candidate": null,
+  "duplicate_of_candidate": null
 }
 ```
+
+---
+
+## 품질 리뷰 (중복 제거 · 중요 선별)
+
+매일 파이프라인이 `dedupe_review.json` / `selection_review.json`을 생성합니다.
+
+### 관리자 페이지 활용 매뉴얼
+
+로컬 HTML UI로 `dedupe_review.json` / `selection_review.json`을 비교·라벨·저장합니다.  
+**실서비스(텔레그램)를 바꾸지 않습니다.** 사람이 표본을 보고 threshold·prompts·config를 고치기 위한 QA 도구입니다.
+
+- 외부 공개·인증 없음 — 앱 루트 `results/`만 읽기·쓰기
+- 전량 라벨 불필요 — 의심 표본 위주 (주 2회 정도 권장)
+- 날짜마다 기사 집합이 다름 — 고정 학습 데이터셋이 아님
+
+#### 1. 실행 · 종료
+
+```bash
+cd NewsCrawlerMB\NewsCrawlerMB
+python -m news_crawler.admin
+```
+
+브라우저: **http://127.0.0.1:8787**  
+포트 변경: `python -m news_crawler.admin --port 8790`  
+종료: 터미널 `Ctrl+C`
+
+전제: 해당 일자에 파이프라인이 한 번 이상 돌아 `results/YYYY-MM-DD/dedupe_review.json`, `selection_review.json`이 있어야 합니다.
+
+#### 2. 화면 구성
+
+| 영역 | 역할 |
+|------|------|
+| 날짜 | `results/` 하위 폴더 목록 (최신순). 날짜를 바꾸면 해당 일 JSON을 다시 로드 |
+| **중복** 탭 | 본문 중복 제거 pair 검사 |
+| **선별** 탭 | 카테고리별 Top3 + near-miss 검사 |
+| **요약** 탭 | 저장된 라벨 기준 KPI |
+
+라벨을 눌러도 디스크에 바로 쓰이지 않습니다. 각 탭의 **저장**을 눌러야 JSON에 반영됩니다.  
+저장 후 **요약** 탭을 다시 열면 KPI가 갱신됩니다.
+
+#### 3. 세션 진행 순서 (권장 15–30분)
+
+1. 상단에서 **검사할 날짜** 선택 (보통 어제·오늘)  
+2. **중복** 탭 → 아래 우선순위로 일부 pair 라벨 → **저장**  
+3. **선별** 탭 → 카테고리마다 Top3·near-miss 훑기 → **저장**  
+4. **요약** 탭 KPI 확인  
+5. 메모해 둔 패턴이 있으면 **설정 1건만** 수정 (한 번에 여러 개 바꾸지 않음)  
+6. 다음 파이프라인 실행 후 같은 방식으로 재확인  
+
+전 pair를 다 찍을 필요 없습니다. 샘플 상한(대략 tfidf 80 + exact 20 + shadow 50)이어도, 애매한 것·점수 경계·shadow_only·이상 Top3만 보면 됩니다.
+
+#### 4. 중복 탭 — 보는 법 · 찍는 법
+
+각 카드:
+
+| UI | 의미 |
+|----|------|
+| 왼쪽 **dropped** | 파이프라인이 **버린**(또는 shadow에서 버릴 후보로 잡은) 기사 |
+| 오른쪽 **selected** | **남긴** 대표 기사 |
+| `source` | `live_drop` = 실서비스에서 실제 drop / `shadow_only` = live는 통과·shadow만 후보 |
+| `drop_reason` | `body_tfidf_duplicate` 또는 `body_exact_duplicate` |
+| score | TF-IDF 유사도 (exact는 없을 수 있음) |
+| body_preview · 원문 | 같은 뉴스인지 다른 인사이트인지 판단용 |
+
+**라벨**
+
+| 버튼 | 언제 | KPI 영향 |
+|------|------|----------|
+| `duplicate` | 사실상 같은 이야기 → drop이 맞음 | Precision 분자 ↑ |
+| `not_duplicate` | 서로 다른 재료/인사이트인데 잘못 버림 (FP) | Precision ↓, FP ↑ |
+| `unsure` | 판단 보류 | Precision 계산에서 제외 |
+| memo | “금리 vs 수급이 다름” 등 짧은 이유 | — |
+
+**무엇을 먼저 볼까**
+
+1. score가 live threshold 근처인 `live_drop` (잘못 자를 위험이 큼)  
+2. 제목은 비슷한데 preview 핵심이 다른 쌍 → FP 후보  
+3. `shadow_only` — 진짜 중복이면 live가 **덜 버린** 것 → threshold 하향 검토  
+4. `exact`는 보통 `duplicate`로 짧게 확인만
+
+판단 기준(실무): 텔레그램에 **둘 다** 나가도 트레이더에게 새 정보가 있으면 `not_duplicate`, 한쪽만으로 충분하면 `duplicate`.
+
+#### 5. 선별 탭 — 보는 법 · 찍는 법
+
+카테고리마다:
+
+- **Top (selected)** — 실제 Top3 (텔레그램 후보에 들어간 것)  
+- **Near-miss** — 점수상 바로 아래 (최대 3) — “빠졌을 때 아쉬운지” 보는 칸  
+
+카드 구성은 중복 탭과 같음: 메타(`#` · source · press · score) → 제목/언론사/id → 점수 박스 → **원문 미리보기** → 라벨 · memo.
+
+**라벨 (3가지, Top3·near-miss 공통)**
+
+| 버튼 | Top3에서 | Near-miss에서 |
+|------|----------|---------------|
+| `must_read` | 꼭 유지해야 함 | Top3에 올렸어야 함 (누락) |
+| `ok` | Top3에 있어도 무방 | 떨어져도 무방 |
+| `skip` | Top3 노이즈 (빼는 편이 나음) | 관심 밖 · 제외가 맞음 |
+
+*(구 `missed` 라벨은 로드 시 `must_read`로 합쳐집니다.)*
+
+**카테고리별 체크리스트 (짧게)**
+
+1. Top3 세 줄만 읽고: 데스크 관점에 쓸 만한가?  
+2. 하나라도 “왜 이게 올라왔지?” → `skip` + memo  
+3. near-miss에 더 중요한 기사가 있으면 → `must_read`  
+4. 전 카테고리 전수보다, **이상해 보이는 카테고리·그날 이슈 있는 축** 우선  
+
+#### 6. 요약 탭 — KPI 읽는 법
+
+| KPI | 보는 포인트 | 목표 감각 |
+|-----|-------------|-----------|
+| Precision | live drop이 맞았는지 | ≥ 90% |
+| FP (`not_duplicate`) | 잘못된 삭제 | 최소화 |
+| Top3 OK rate | `ok`+`must_read` 비율 | 높게 유지 |
+| Top3 skip | 노이즈 | 줄이기 |
+| Miss rate | near-miss 중 `must_read` | 줄이기 |
+
+라벨이 거의 없으면 KPI는 `-`에 가깝습니다. **며칠치·수십 건 이상** 쌓인 뒤 추세를 보는 편이 안전합니다.  
+한 숫자만으로 threshold를 급격히 바꾸지 말고, memo에 남은 **반복 패턴**과 함께 봅니다.
+
+#### 7. 라벨 → 설정 반영 (주 1회, 1건만)
+
+| Admin에서 본 패턴 | 손댈 곳 | 확인 방법 |
+|------------------|---------|-----------|
+| `not_duplicate` 반복 (FP) | `.env` `BODY_TFIDF_COSINE_THRESHOLD` **상향** (예 0.88→0.90) | 다음날 live_drop 줄고 FP 감소하는지 |
+| `shadow_only`가 진짜 `duplicate` 많음 | live threshold **하향** 검토 | `python -m news_crawler.eval.sweep`으로 drop 건수 비교 |
+| Top3 `skip` 많음 | `prompts.py` 정렬 기준, `priority_press.json` | 선별 탭 skip 감소 |
+| near-miss `must_read` 많음 | `query.json`, 가점·프롬프트 | missed(누락) 감소·Top3 교체 여부 |
+| exact만 문제 | 보통 threshold 아님 — 본문 정규화/수집 이슈 점검 | — |
+
+**Threshold sweep (필요할 때만)**
+
+```bash
+python -m news_crawler.eval.sweep --thresholds 0.84,0.86,0.88,0.90
+# 결과: results/<date>/dedupe_sweep.json
+```
+
+`04_article_text_saved.json`에 여러 threshold를 대입해 drop 건수만 비교합니다. 매일 돌리지 않습니다.
+
+#### 8. 주간 루프 (운영 리듬)
+
+```text
+매일  : 파이프라인 → review JSON 자동 생성 (Admin 불필요)
+수·금 : Admin 15–30분 라벨 · 저장 · 요약 KPI 메모
+주 1회: 패턴 1건 → .env 또는 prompts/config 수정 → 다음 며칠 관찰
+```
+
+같은 날짜 JSON을 파이프라인이 다시 만들어도, 이미 저장한 `human_label`/`memo`는 pair·기사 키로 **유지**됩니다.  
+날짜를 바꿔 가며 보면서, 과거 날짜 라벨은 그대로 두는 것이 일반적입니다.
+
+#### 9. 자주 하는 실수
+
+| 실수 | 대응 |
+|------|------|
+| 라벨만 누르고 저장 안 함 | 탭마다 **저장** 필수 |
+| 요약만 보고 설정 3개 동시 변경 | **1건만** 바꿔야 원인 추적 가능 |
+| 전량 라벨하려고 함 | 표본·경계·이상치만 |
+| `unsure`를 많이 쌓고 Precision만 봄 | unsure는 분모 제외 — 판단 가능 건을 `duplicate`/`not_duplicate`로 |
+| Admin이 텔레그램을 고친다고 오해 | Admin은 JSON 라벨만. 전송은 live Top3 경로 |
+
+관련 env: `BODY_TFIDF_COSINE_THRESHOLD`, `BODY_DEDUPE_SHADOW_ENABLED`, `BODY_DEDUPE_SHADOW_THRESHOLD` (`.env.example` 참고).
 
 ---
 
@@ -188,7 +370,7 @@ ai_usage.json
 
 ...
 
-2026-07-10 05:00 | FICC NewsCrawler 자동 전송
+2026-07-10 05:00 | NewsCrawler 자동 전송
 ```
 
 - 전체 4,000자 초과 시 **카테고리 단위**로 분할 전송
@@ -253,3 +435,5 @@ python tests/test_telegram.py     # 텔레그램 1통 테스트
 | 텔레그램 실패 | 로그 + `logs/telegram_failed_*.txt` |
 | AI 요약 fallback | 로그 (`AI summary fallback`) |
 | 검색 0건 | NAVER API 키, `query.json` 확인 |
+
+참고: OpenAI API usage 확인 (https://platform.openai.com/settings/organization/usage)
