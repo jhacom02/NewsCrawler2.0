@@ -7,64 +7,36 @@
 ## 프로젝트 구조
 
 ```
-NewsCrawlerMB/
+NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory)
+├── README.md
+├── .gitignore
+├── .cursorignore
+├── deduplication_theory.md
 └── NewsCrawlerMB/                 # 앱 루트 (실행 cwd)
-    ├── main.py                    # 진입점 (BLAS env + pipeline 호출)
-    ├── run_daily.bat              # Windows 스케줄러용
+    ├── main.py                    # 전체 파이프라인 오케스트레이션
+    ├── run_daily.bat
     ├── requirements.txt
     ├── .env.example
-    ├── config/
-    │   ├── query.json             # 카테고리별 검색 키워드
-    │   ├── press.json             # 허용 언론사 도메인
-    │   ├── priority_press.json    # 언론사 가점
-    │   └── noise_keyword.json     # 제목 노이즈 키워드
+    ├── config/                    # query / press / priority / noise JSON
+    ├── common/                    # models, settings, storage, logger, dates
+    ├── steps/                     # 단계별 모듈 (하위 폴더 없음)
+    │   ├── search.py
+    │   ├── hard_filter.py
+    │   ├── title_dedupe.py
+    │   ├── body_fetch.py
+    │   ├── body_dedupe.py
+    │   ├── excel_export.py
+    │   ├── ai_sort.py / ai_client.py / ai_summary.py / ai_prompts.py
+    │   ├── scoring.py
+    │   ├── top_select.py
+    │   └── telegram_format.py / telegram_send.py
+    ├── maintenance/
+    │   ├── admin/                 # 로컬 리뷰 UI (static/ 포함)
+    │   ├── eval/
+    │   └── tests/
     ├── logs/
-    │   └── log_YYYY-MM-DD.txt
-    ├── results/
-    │   └── YYYY-MM-DD/
-    │       ├── 01_search_raw.json
-    │       ├── 02_hard_filtered.json
-    │       ├── 03_title_deduped.json
-    │       ├── 04_article_text_saved.json
-    │       ├── 05_body_deduped.json
-    │       ├── 05_body_dedupe_shadow.json
-    │       ├── dedupe_review.json
-    │       ├── 06_ai_sorted.json
-    │       ├── 07_scored.json
-    │       ├── 08_bonus_scored.json
-    │       ├── 09_top3_selected.json
-    │       ├── selection_review.json
-    │       ├── 10_ai_summarized.json
-    │       ├── 11_telegram_payload.json
-    │       └── ai_usage.json
-    ├── tests/
-    │   ├── test_formatter.py
-    │   ├── test_scoring.py
-    │   └── test_telegram.py
-    └── news_crawler/
-        ├── pipeline.py            # 11단계 오케스트레이션
-        ├── settings.py            # .env 기반 실행 설정
-        ├── models.py              # Article 데이터 모델
-        ├── logger.py              # 단계별 로깅
-        ├── storage.py             # results JSON 저장
-        ├── prompts.py             # AI 정렬/요약 프롬프트
-        ├── admin/                 # 로컬 품질 리뷰 HTML UI
-        ├── eval/                  # review JSON 생성 · threshold sweep
-        ├── ai/
-        │   ├── client.py          # OpenAI 호출 + 일일 예산
-        │   ├── sort.py            # Step 6 AI 정렬
-        │   └── summary.py         # Step 10 AI 요약
-        ├── steps/
-        │   ├── search.py          # Step 1
-        │   ├── hard_filter.py     # Step 2
-        │   ├── dedupe.py          # Step 3 제목 중복 제거
-        │   ├── body_fetcher.py    # Step 4
-        │   ├── body_dedupe.py     # Step 5 live + shadow
-        │   ├── scoring.py         # Step 7/8
-        │   └── top_select.py      # Step 9
-        └── output/
-            ├── formatter.py       # Step 11 메시지 포맷
-            └── telegram_sender.py # 텔레그램 전송
+    ├── results/YYYY-MM-DD/
+    └── output/                    # [{end_date}] FICC_News.xlsx
 ```
 
 ---
@@ -93,31 +65,35 @@ copy .env.example .env
 ### 3. 실행
 
 ```bash
-python main.py                  # 기본 실행 (텔레그램 전송)
+python main.py                  # 기본 실행 (텔레그램 전송 + Excel)
 python main.py --dry-run        # 메시지 콘솔 출력만
 python main.py --no-telegram    # 텔레그램 전송 스킵
+python main.py --no-excel       # Excel 저장 스킵
+python main.py --no-excel-open  # Excel 저장 후 자동 열기 스킵
 python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5부터 재개
 ```
 
 ---
 
-## 파이프라인 (11단계)
+## 파이프라인
 
-`news_crawler.pipeline` (`main.py` 경유)이 아래 순서로 오케스트레이션합니다.
+`main.py`가 아래 순서로 오케스트레이션합니다.
+
+수집 창은 **발행일 기준 전일**입니다. 전일이 토요일이면 금–토, 일요일이면 금–일.
 
 | Step | 모듈 | 설명 |
 |------|------|------|
-| 1 | `news_crawler.steps.search` | `config/query.json` 키워드로 네이버 뉴스 검색. description 미저장, 링크 1차 중복 제거 |
-| 2 | `news_crawler.steps.hard_filter` | 허용 언론사, 노이즈 키워드, 빈 제목/링크, 광고·포토·영상 기사 제거 |
-| 3 | `news_crawler.steps.dedupe` | 제목 기준 SequenceMatcher + Jaccard 중복 제거 |
-| 4 | `news_crawler.steps.body_fetcher` | trafilatura 원문 추출 (`failed` / `low quality` 표시) |
-| 5 | `news_crawler.steps.body_dedupe` | Live: SHA256 exact → TF-IDF 중복 drop → `05_body_deduped.json`. Shadow(병렬): 낮은 threshold 후보만 마킹 → `05_body_dedupe_shadow.json` + `dedupe_review.json` |
-| 6 | `news_crawler.ai.sort` | 카테고리별 batch AI 정렬 (제목만 전달) |
-| 7 | `news_crawler.steps.scoring` | 카테고리별 AI 순위를 **1~100 퍼센타일** `base_score`로 부여 (N과 무관) |
-| 8 | `news_crawler.steps.scoring` | `priority_press`(1~5) × `PRIORITY_PRESS_BONUS_WEIGHT`(기본 3) → `bonus_score` 합산·재정렬. 동점은 `ai_rank`→`search_order` |
-| 9 | `news_crawler.steps.top_select` | 카테고리별 Top 3 선정 (최대 21건) → `selection_review.json` |
-| 10 | `news_crawler.ai.summary` | AI 3문장 요약 (실패 시 본문 첫 문장 최대 100자+`...` fallback 또는 `[]`) |
-| 11 | `news_crawler.output.formatter` + `telegram_sender` | 텔레그램 메시지 생성 및 전송 |
+| 1 | `steps.search` | Naver 검색 + `pubDate` 수집 창 필터 (`Article.date` = 발행일시) |
+| 2 | `steps.hard_filter` | 허용 언론사, 노이즈 키워드, 빈 제목/링크 제거 |
+| 3 | `steps.title_dedupe` | 제목 SequenceMatcher + Jaccard |
+| 4 | `steps.body_fetch` | trafilatura 원문 추출 |
+| 5 | `steps.body_dedupe` | SHA256 exact → TF-IDF (+ shadow / `dedupe_review.json`) |
+| — | `steps.excel_export` | 생존 기사 카테고리별 Excel (`OUTPUT_DIR`) |
+| 6 | `steps.ai_sort` | 카테고리별 AI 정렬 |
+| 7–8 | `steps.scoring` | base_score → priority_press bonus |
+| 9 | `steps.top_select` | 카테고리 Top N → `selection_review.json` |
+| 10 | `steps.ai_summary` | AI 요약 |
+| 11 | `steps.telegram_*` | 텔레그램 페이로드·전송 |
 
 ### 설계 원칙
 
@@ -210,11 +186,11 @@ ai_usage.json
 
 ```bash
 cd NewsCrawlerMB\NewsCrawlerMB
-python -m news_crawler.admin
+python -m maintenance.admin
 ```
 
 브라우저: **http://127.0.0.1:8787**  
-포트 변경: `python -m news_crawler.admin --port 8790`  
+포트 변경: `python -m maintenance.admin --port 8790`  
 종료: 터미널 `Ctrl+C`
 
 전제: 해당 일자에 파이프라인이 한 번 이상 돌아 `results/YYYY-MM-DD/dedupe_review.json`, `selection_review.json`이 있어야 합니다.
@@ -317,7 +293,7 @@ python -m news_crawler.admin
 | Admin에서 본 패턴 | 손댈 곳 | 확인 방법 |
 |------------------|---------|-----------|
 | `not_duplicate` 반복 (FP) | `.env` `BODY_TFIDF_COSINE_THRESHOLD` **상향** (예 0.88→0.90) | 다음날 live_drop 줄고 FP 감소하는지 |
-| `shadow_only`가 진짜 `duplicate` 많음 | live threshold **하향** 검토 | `python -m news_crawler.eval.sweep`으로 drop 건수 비교 |
+| `shadow_only`가 진짜 `duplicate` 많음 | live threshold **하향** 검토 | `python -m maintenance.eval.sweep`으로 drop 건수 비교 |
 | Top3 `not_important` 많음 | `prompts.py` 정렬 기준, `priority_press.json` | 선별 탭 noise 감소 |
 | 우선 언론사가 Top3에 잘 안 오름 | `.env` `PRIORITY_PRESS_BONUS_WEIGHT` 상향 (기본 3) | Infomax 등 final 상승 |
 | near-miss `important` 많음 | `query.json`, 가점·프롬프트 | 누락 감소·Top3 교체 여부 |
@@ -326,7 +302,7 @@ python -m news_crawler.admin
 **Threshold sweep (필요할 때만)**
 
 ```bash
-python -m news_crawler.eval.sweep --thresholds 0.84,0.86,0.88,0.90
+python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 # 결과: results/<date>/dedupe_sweep.json
 ```
 

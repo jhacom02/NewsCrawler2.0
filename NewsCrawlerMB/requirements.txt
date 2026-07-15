@@ -1,4 +1,5 @@
 python-dotenv
 requests
 trafilatura
-scikit-learn
+pandas
+openpyxl
