@@ -14,7 +14,6 @@ from common.settings import Settings
 
 
 def _sheet_name(category: str) -> str:
-    # Excel sheet titles cannot contain: \ / * ? : [ ]
     cleaned = (
         category.replace("\\", "-")
         .replace("/", "-")
@@ -32,6 +31,7 @@ def _style_worksheet(ws: Worksheet) -> None:
     ws.column_dimensions["B"].width = 70
     ws.column_dimensions["C"].width = 17
     ws.column_dimensions["D"].width = 70
+    ws.column_dimensions["E"].width = 17
 
     center_align = Alignment(horizontal="center", vertical="center", wrap_text=False)
     thin_border = Border(
@@ -82,25 +82,25 @@ def export_excel(
             "Title": a.title,
             "Press": a.press,
             "Link": a.link,
+            "Query": a.query,
         }
         for a in active
     ]
-    web_df = pd.DataFrame(rows, columns=["Category", "Date", "Title", "Press", "Link"])
+    web_df = pd.DataFrame(rows, columns=["Category", "Date", "Title", "Press", "Link", "Query"])
 
     if web_df.empty:
         logger.info("[Excel] 저장할 기사가 없습니다")
-        # 빈 시트라도 카테고리 헤더만 생성
         with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
             for category in category_order:
-                save_df = pd.DataFrame(columns=["Date", "Title", "Press", "Link"])
+                save_df = pd.DataFrame(columns=["Date", "Title", "Press", "Link", "Query"])
                 save_df.to_excel(writer, sheet_name=_sheet_name(category), index=False)
     else:
         with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
             for category in category_order:
                 category_df = web_df[web_df["Category"] == category].copy()
-                save_df = category_df[["Date", "Title", "Press", "Link"]]
+                save_df = category_df[["Date", "Title", "Press", "Link", "Query"]]
                 if save_df.empty:
-                    save_df = pd.DataFrame(columns=["Date", "Title", "Press", "Link"])
+                    save_df = pd.DataFrame(columns=["Date", "Title", "Press", "Link", "Query"])
                 save_df.to_excel(writer, sheet_name=_sheet_name(category), index=False)
 
     wb = load_workbook(file_path)

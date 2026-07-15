@@ -11,14 +11,14 @@ NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory
 ├── README.md
 ├── .gitignore
 ├── .cursorignore
-├── deduplication_theory.md
+├── deduplication_theory_v3.md     # 본문 중복 제거 이론 (참고)
 └── NewsCrawlerMB/                 # 앱 루트 (실행 cwd)
     ├── main.py                    # 전체 파이프라인 오케스트레이션
     ├── run_daily.bat
     ├── requirements.txt
     ├── .env.example
     ├── config/                    # query / press / priority / noise JSON
-    ├── common/                    # models, settings, storage, logger, dates
+    ├── common/                    # models, settings, storage, logger, dates, priority
     ├── steps/                     # 단계별 모듈 (하위 폴더 없음)
     │   ├── search.py
     │   ├── hard_filter.py
@@ -31,7 +31,7 @@ NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory
     │   ├── top_select.py
     │   └── telegram_format.py / telegram_send.py
     ├── maintenance/
-    │   ├── admin/                 # 로컬 리뷰 UI (static/ 포함)
+    │   ├── admin/                 # 로컬 리뷰 UI (index.html, admin.js, admin.css)
     │   ├── eval/
     │   └── tests/
     ├── logs/
@@ -85,9 +85,9 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 |------|------|------|
 | 1 | `steps.search` | Naver 검색 + `pubDate` 수집 창 필터 (`Article.date` = 발행일시) |
 | 2 | `steps.hard_filter` | 허용 언론사, 노이즈 키워드, 빈 제목/링크 제거 |
-| 3 | `steps.title_dedupe` | 제목 SequenceMatcher + Jaccard |
+| 3 | `steps.title_dedupe` | 제목 SequenceMatcher + Jaccard → 클러스터 대표는 `priority` → 최신 `date` → `search_order` |
 | 4 | `steps.body_fetch` | trafilatura 원문 추출 |
-| 5 | `steps.body_dedupe` | SHA256 exact → TF-IDF (+ shadow / `dedupe_review.json`) |
+| 5 | `steps.body_dedupe` | SHA256 exact → TF-IDF (+ shadow / `dedupe_review.json`). 대표는 title과 동일 picker |
 | — | `steps.excel_export` | 생존 기사 카테고리별 Excel (`OUTPUT_DIR`) |
 | 6 | `steps.ai_sort` | 카테고리별 AI 정렬 |
 | 7–8 | `steps.scoring` | base_score → priority_press bonus |
@@ -139,13 +139,14 @@ ai_usage.json
 ```json
 {
   "article_id": "A001",
-  "date": "2026-07-10",
+  "date": "2026-07-10 14:30",
   "category": "채권/금리",
   "query": "KTB 금리",
   "title": "...",
   "press": "...",
   "source_domain": "...",
   "link": "...",
+  "search_order": 0,
   "title_seq_score": null,
   "title_jacc_score": null,
   "body_seq_score": null,
@@ -171,11 +172,16 @@ ai_usage.json
 
 ## 품질 리뷰 (중복 제거 · 중요 선별)
 
-매일 파이프라인이 `dedupe_review.json` / `selection_review.json`을 생성합니다.
+매일 파이프라인이 `dedupe_review.json` / `selection_review.json`을 생성·갱신합니다.
+
+- **Step 5** (body dedupe 직후): `dedupe_review.json` 재생성
+- **Step 9** (Top N 선별 직후): `selection_review.json` 재생성
+- 파이프라인이 같은 날짜 폴더(`results/YYYY-MM-DD/`)에 이미 review JSON이 있으면, **pair·기사 키가 같을 때 `human_label` / `memo`만 이어 붙입니다.** 나머지 필드(제목, score, 대표 기사 등)는 최신 실행 결과로 덮어씁니다.
+- Admin UI는 디스크의 JSON을 읽습니다. **브라우저를 새로고침하거나 날짜를 다시 선택**해야 화면에 반영됩니다. Admin 서버를 켠 채로 파이프라인을 돌려도 자동 polling은 없습니다.
 
 ### 관리자 페이지 활용 매뉴얼
 
-로컬 HTML UI로 `dedupe_review.json` / `selection_review.json`을 비교·라벨·저장합니다.  
+로컬 HTML UI(`maintenance/admin/`)로 `dedupe_review.json` / `selection_review.json`을 비교·라벨·저장합니다.  
 **실서비스(텔레그램)를 바꾸지 않습니다.** 사람이 표본을 보고 threshold·prompts·config를 고치기 위한 QA 도구입니다.
 
 - 외부 공개·인증 없음 — 앱 루트 `results/`만 읽기·쓰기
@@ -183,6 +189,9 @@ ai_usage.json
 - 날짜마다 기사 집합이 다름 — 고정 학습 데이터셋이 아님
 
 #### 1. 실행 · 종료
+
+Admin 정적 파일은 `maintenance/admin/`에 있습니다 (`index.html`, `admin.js`, `admin.css`).  
+브라우저 URL `/static/...`은 이 폴더를 가리킵니다.
 
 ```bash
 cd NewsCrawlerMB\NewsCrawlerMB
@@ -294,7 +303,7 @@ python -m maintenance.admin
 |------------------|---------|-----------|
 | `not_duplicate` 반복 (FP) | `.env` `BODY_TFIDF_COSINE_THRESHOLD` **상향** (예 0.88→0.90) | 다음날 live_drop 줄고 FP 감소하는지 |
 | `shadow_only`가 진짜 `duplicate` 많음 | live threshold **하향** 검토 | `python -m maintenance.eval.sweep`으로 drop 건수 비교 |
-| Top3 `not_important` 많음 | `prompts.py` 정렬 기준, `priority_press.json` | 선별 탭 noise 감소 |
+| Top3 `not_important` 많음 | `steps/ai_prompts.py` 정렬 기준, `priority_press.json` | 선별 탭 noise 감소 |
 | 우선 언론사가 Top3에 잘 안 오름 | `.env` `PRIORITY_PRESS_BONUS_WEIGHT` 상향 (기본 3) | Infomax 등 final 상승 |
 | near-miss `important` 많음 | `query.json`, 가점·프롬프트 | 누락 감소·Top3 교체 여부 |
 | exact만 문제 | 보통 threshold 아님 — 본문 정규화/수집 이슈 점검 | — |
@@ -328,6 +337,7 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 | 전량 라벨하려고 함 | 표본·경계·이상치만 |
 | `unsure`를 많이 쌓고 Precision만 봄 | unsure는 분모 제외 — 판단 가능 건을 `duplicate`/`not_duplicate`로 |
 | Admin이 텔레그램을 고친다고 오해 | Admin은 JSON 라벨만. 전송은 live Top3 경로 |
+| 파이프라인 재실행 후 Admin 화면이 그대로 | `results/` JSON은 갱신됨 — 브라우저 **새로고침** 또는 날짜 재선택 |
 
 관련 env: `BODY_TFIDF_COSINE_THRESHOLD`, `BODY_DEDUPE_SHADOW_ENABLED`, `BODY_DEDUPE_SHADOW_THRESHOLD` (`.env.example` 참고).
 
@@ -348,14 +358,14 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 
 ...
 
-2026-07-10 05:00 | NewsCrawler 자동 전송
+2026-07-10 06:00 | NewsCrawler 자동 전송
 ```
 
 - 전체 4,000자 초과 시 **카테고리 단위**로 분할 전송
 - 1통: 헤더+본문+푸터. 2통 이상: 첫 메시지에만 헤더, 마지막 메시지에만 푸터
 - `ai_summary`가 `[]`인 기사는 제목과 링크만 출력
 - 기사가 없는 카테고리는 `[카테고리]` 헤더만 출력
-
+- 푸터 시각은 **전송 시점**의 현재 시각(`HH:MM`)
 ---
 
 ## 설정
@@ -370,7 +380,7 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 |------|------|
 | `query.json` | 카테고리별 검색 키워드 |
 | `press.json` | 허용 언론사 도메인 → 언론사명 |
-| `priority_press.json` | 도메인별 가점 **등급** (1~5). 실제 `bonus_score` = 등급 × `PRIORITY_PRESS_BONUS_WEIGHT`(기본 3 → 인포맥스 +15) |
+| `priority_press.json` | 도메인별 가점 **등급** (1~10). 실제 `bonus_score` = 등급 × `PRIORITY_PRESS_BONUS_WEIGHT`(기본 3 → 인포맥스 +30) |
 | `noise_keyword.json` | 제목 노이즈 키워드 |
 
 ### 스코어링 (Step 7–8)
@@ -380,7 +390,7 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 - **final_score**: base + bonus. 정렬은 `(-final, -bonus, ai_rank, search_order)`.
 - 정수 퍼센타일로 **base/final이 같아도** 순서는 `ai_rank`→`search_order`로 결정적 (랜덤 아님).
 
-### `news_crawler/prompts.py` — AI 프롬프트
+### `steps/ai_prompts.py` — AI 프롬프트
 
 FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다. AI 정렬은 요청 카테고리 문자열을 그대로 쓰는 **단일 rankings 블록**만 허용하며, 임의 하위 분류는 금지합니다.
 
@@ -390,7 +400,7 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 
 1. **작업 스케줄러** → **기본 작업 만들기**
 2. 이름: `FICC News Telegram`
-3. 트리거: 매일 오전 05:00
+3. 트리거: 매일 오전 06:00
 4. 동작: `run_daily.bat` 실행
 5. 시작 위치: `NewsCrawlerMB\NewsCrawlerMB`
 
@@ -400,11 +410,13 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 
 ## 테스트
 
+앱 루트(`NewsCrawlerMB\NewsCrawlerMB`)에서:
+
 ```bash
-python tests/test_formatter.py    # 메시지 포맷 확인
-python tests/test_scoring.py      # 퍼센타일 base · priority weight
-python main.py --dry-run          # 전체 파이프라인 (전송 없음)
-python tests/test_telegram.py     # 텔레그램 1통 테스트
+python -m pytest maintenance/tests/test_formatter.py -q   # 메시지 포맷 확인
+python -m pytest maintenance/tests/test_scoring.py -q     # 퍼센타일 base · priority weight
+python main.py --dry-run                                  # 전체 파이프라인 (전송 없음)
+python -m pytest maintenance/tests/test_telegram.py -q    # 텔레그램 1통 테스트
 ```
 
 ---

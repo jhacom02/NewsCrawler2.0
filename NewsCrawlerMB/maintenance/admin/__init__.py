@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 from maintenance.eval.selection_review import normalize_selection_label
 from common.settings import load_settings
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+ADMIN_DIR = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 
@@ -313,8 +313,8 @@ class AdminHandler(BaseHTTPRequestHandler):
         if ".." in safe.parts:
             self._send_json(403, {"error": "forbidden"})
             return
-        target = (STATIC_DIR / safe).resolve()
-        if not str(target).startswith(str(STATIC_DIR.resolve())):
+        target = (ADMIN_DIR / safe).resolve()
+        if not str(target).startswith(str(ADMIN_DIR.resolve())):
             self._send_json(403, {"error": "forbidden"})
             return
         if not target.exists() or not target.is_file():
