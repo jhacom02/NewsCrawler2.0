@@ -3,10 +3,12 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from collections import defaultdict
 from difflib import SequenceMatcher
 
 from common.logger import PipelineLogger
 from common.models import Article, count_active
+from common.priority import load_priority_press, pick_representative
 from common.settings import Settings
 
 REMOVE_TAG = re.compile(r"<.*?>")
@@ -24,6 +26,30 @@ OPPOSITE_PAIRS = [
     ("둔화", "가속"),
     ("흑자", "적자"),
 ]
+
+
+class UnionFind:
+    def __init__(self, size: int) -> None:
+        self.parent = list(range(size))
+        self.rank = [0] * size
+
+    def find(self, x: int) -> int:
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, x: int, y: int) -> None:
+        rx, ry = self.find(x), self.find(y)
+        if rx == ry:
+            return
+        if self.rank[rx] < self.rank[ry]:
+            self.parent[rx] = ry
+        elif self.rank[rx] > self.rank[ry]:
+            self.parent[ry] = rx
+        else:
+            self.parent[ry] = rx
+            self.rank[rx] += 1
 
 
 def normalize_text(text: str) -> str:
@@ -100,34 +126,71 @@ def dedupe_by_title(
     settings: Settings,
     logger: PipelineLogger,
 ) -> list[Article]:
+    """유사 제목 클러스터에 priority_press 기준 대표만 남긴다."""
     input_active = count_active(articles)
-    kept: list[Article] = []
-    removed = 0
+    priority_press = load_priority_press(settings)
 
-    candidates = sorted(
-        [a for a in articles if not a.drop],
-        key=lambda a: a.search_order,
-    )
+    candidates = [a for a in articles if not a.drop]
+    n = len(candidates)
+    if n < 2:
+        logger.step_counts("Step3.TitleDedup", input_active, count_active(articles))
+        return articles
 
-    for article in candidates:
-        is_dup = False
-        for kept_article in kept:
+    uf = UnionFind(n)
+    pair_scores: dict[tuple[int, int], tuple[float, float]] = {}
+
+    for i in range(n):
+        for j in range(i + 1, n):
             dup, seq, jacc = is_duplicate(
-                article.title,
-                kept_article.title,
+                candidates[i].title,
+                candidates[j].title,
                 settings.title_sequence_threshold,
                 settings.title_jaccard_threshold,
             )
             if dup:
-                article.drop = True
-                article.drop_reason = f"title_duplicate:seq={seq:.3f},jacc={jacc:.3f}"
-                article.title_seq_score = seq
-                article.title_jacc_score = jacc
-                removed += 1
-                is_dup = True
-                break
-        if not is_dup:
-            kept.append(article)
+                uf.union(i, j)
+                pair_scores[(i, j)] = (seq, jacc)
+
+    components: dict[int, list[int]] = defaultdict(list)
+    for idx in range(n):
+        components[uf.find(idx)].append(idx)
+
+    removed = 0
+    for members in components.values():
+        if len(members) == 1:
+            continue
+
+        group = [candidates[i] for i in members]
+        representative = pick_representative(group, priority_press)
+        rep_idx = next(
+            i for i in members if candidates[i].article_id == representative.article_id
+        )
+
+        for idx in members:
+            article = candidates[idx]
+            if article.article_id == representative.article_id:
+                continue
+
+            left, right = (idx, rep_idx) if idx < rep_idx else (rep_idx, idx)
+            seq, jacc = pair_scores.get((left, right), (0.0, 0.0))
+            # pair may not exist if only linked transitively
+            if (left, right) not in pair_scores:
+                _, seq, jacc = is_duplicate(
+                    article.title,
+                    representative.title,
+                    settings.title_sequence_threshold,
+                    settings.title_jaccard_threshold,
+                )
+
+            article.drop = True
+            article.drop_reason = (
+                f"title_duplicate:seq={seq:.3f},jacc={jacc:.3f},"
+                f"rep={representative.article_id}"
+            )
+            article.title_seq_score = seq
+            article.title_jacc_score = jacc
+            article.duplicate_of = representative.article_id
+            removed += 1
 
     logger.step_counts(
         "Step3.TitleDedup",
@@ -136,5 +199,3 @@ def dedupe_by_title(
         removed_count=removed,
     )
     return articles
-
-

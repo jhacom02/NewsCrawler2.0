@@ -13,8 +13,8 @@ from collections import defaultdict
 
 from common.logger import PipelineLogger
 from common.models import Article, count_active
+from common.priority import load_priority_press, pick_representative
 from common.settings import Settings
-from common.storage import load_json_config
 
 # 벡터화 입력만 제한 (원문 body는 이후 AI 요약용으로 유지)
 _TFIDF_TEXT_CAP = 2000
@@ -76,25 +76,6 @@ def normalize_body_for_dedupe(body: str) -> str:
 
 def compute_body_hash(normalized_body: str) -> str:
     return hashlib.sha256(normalized_body.encode("utf-8")).hexdigest()
-
-
-def _priority_score(article: Article, priority_press: dict[str, int]) -> int:
-    return int(priority_press.get(article.source_domain, 0))
-
-
-def pick_representative(
-    articles: list[Article],
-    priority_press: dict[str, int],
-) -> Article:
-    return max(
-        articles,
-        key=lambda a: (
-            _priority_score(a, priority_press),
-            len(a.body or ""),
-            len(a.title or ""),
-            -a.search_order,
-        ),
-    )
 
 
 def _is_invalid_body(body: str | None) -> bool:
@@ -324,7 +305,7 @@ def dedupe_by_body(
     threshold: float | None = None,
 ) -> list[Article]:
     started = time.perf_counter()
-    priority_press = load_json_config(settings.config_dir / "priority_press.json")
+    priority_press = load_priority_press(settings)
     mode = "shadow" if shadow else "live"
     cosine_threshold = (
         threshold

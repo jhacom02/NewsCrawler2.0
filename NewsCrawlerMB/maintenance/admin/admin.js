@@ -89,7 +89,7 @@
           ${metaItem("press", side.press)}
           ${metaItem("index", side.article_id)}
         </div>
-        <div>${linkHtml(side.link)}</div>
+        <div>${side.date} · ${linkHtml(side.link)}</div>
         ${preview}
       </div>`;
   }
@@ -252,7 +252,7 @@
     const dirty = state.dirtySelection ? " · unsaved" : "";
     const filterNote =
       visibleArticles !== totalArticles
-        ? ` · showing ${visibleArticles}`
+        ? ` · ${visibleArticles} showing`
         : "";
     setStatus(
       "selectionStatus",

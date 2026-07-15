@@ -1171,3 +1171,86 @@ char n-gram TF-IDF
 단순 빈도보다 TF-IDF 중요도 가중이 중복 판단에 안정적이다.
 중복 제거의 목표는 문서 수 축소가 아니라 정보 손실 최소화다.
 ```
+
+---
+
+## 17. NewsCrawlerMB `body_dedupe` 적용 점검
+
+본 절은 위 이론이 NewsCrawlerMB의 [`steps/body_dedupe.py`](NewsCrawlerMB/steps/body_dedupe.py)에 어떻게 반영되었는지, 그리고 그 구현의 예상 시간복잡도를 정리한다.
+
+### 판정
+
+v3의 본문 중복 제거 핵심 파이프라인은 `body_dedupe`에 **잘 적용**되어 있다. 문서 예시의 sklearn 코드와 구현 디테일만 다르다.
+
+구현 순서:
+
+```text
+정규화
+→ failed/low-quality 제외
+→ SHA256 exact
+→ (카테고리별) char n-gram TF-IDF
+→ L2 정규화 벡터의 내적 = cosine
+→ inverted index 기반 top-k 후보
+→ threshold
+→ Union-Find
+→ 대표 문서 선택
+```
+
+### 이론 ↔ 구현 대응
+
+| v3 요소 | `body_dedupe` | 상태 |
+|---|---|---|
+| 정규화 (HTML·기자·저작권·사진·공백) | `normalize_body_for_dedupe` | 적용 (regex; BeautifulSoup 미사용) |
+| 숫자·%·만기 등 핵심 정보 보존 | `NON_CONTENT_PATTERN`이 숫자·`%`·`.`·`-` 유지 | 적용 |
+| SHA256 exact | `compute_body_hash` → hash 그룹 | 적용 |
+| char n-gram TF-IDF | 기본 `char`, ngram 3–5, IDF + L2 | 적용 |
+| cosine similarity | 벡터 L2 정규화 후 내적 = cosine | 적용 |
+| top-k 후보 (NearestNeighbors) | inverted index + top-k | 적용 (sklearn NN 아님) |
+| threshold (기본 0.88) | `BODY_TFIDF_COSINE_THRESHOLD` | 적용 |
+| Union-Find | path compression + union by rank | 적용 |
+| 대표 선택 | press priority → body 길이 → title 길이 → search_order | 적용 |
+| sparse 표현 | `dict[int, float]` + feature hashing | 적용 (scipy sparse 아님) |
+| SequenceMatcher / Jaccard | 본문 단계에 없음 | 의도적 (제목 단계 `title_dedupe` 전용) |
+
+### 문서 예시 코드와의 차이 (의도적 구현 선택)
+
+- sklearn `TfidfVectorizer` / `NearestNeighbors` 대신 pure Python 구현과 Adler32 feature hashing을 사용한다. feature 차원은 \(v \le 16384\)로 클램프한다.
+- 벡터화 입력은 본문 앞 **2000자**만 사용한다 (`_TFIDF_TEXT_CAP`). 원문 `body`는 AI 요약용으로 유지하고, live drop 시에만 `None`으로 해제한다.
+- TF-IDF는 전역이 아니라 **카테고리별**로 수행한다 (blocking).
+- 피크 메모리 완화를 위해 카테고리 처리 후 `gc.collect()`, 중간 `del`, dropped body 해제를 수행한다.
+
+Feature hashing은 명시적 vocabulary 대비 충돌 가능성이 있으나, 일일 뉴스 규모와 메모리 한도에서는 실용적이다. cosine은 L2 정규화된 sparse 벡터의 내적으로 계산하므로 sklearn cosine과 동일한 기하학을 따른다.
+
+### 예상 시간복잡도
+
+기호:
+
+| 기호 | 의미 |
+|---|---|
+| \(n\) | hash 생존 후 카테고리 내 문서 수 |
+| \(m\) | 평균 정규화 길이 (\(m \le 2000\)) |
+| \(t\) | 문서당 n-gram 수, \(t=\Theta(m)\) (`ngram_range=(3,5)` 기준) |
+| \(z\) | 문서 벡터 nonzero 개수 |
+| \(v\) | feature 상한 (\(\le 16384\)) |
+| \(k\) | nearest neighbor 수 (기본 10) |
+| \(\bar{L}\) | feature당 평균 posting list 길이 |
+| \(C\) | 카테고리 수 |
+
+| 단계 | 복잡도 |
+|---|---|
+| 정규화 + SHA256 | \(O(nm)\) |
+| exact hash 그룹핑 | 평균 \(O(n)\) |
+| TF-IDF (2-pass n-gram + IDF) | \(O(nt)=O(nm)\) |
+| inverted top-k cosine | 기대 \(O(n z \bar{L})\), \(\bar{L} \ll n\)일 때 전수 비교보다 작음. 최악(공통 feature 과다) \(O(n^2 z)\) |
+| top-k 추출 | \(O(n \cdot s \log k)\), \(s\)는 점수 후보 수 (\(\le n\)) |
+| Union-Find + 대표 선택 | \(O(nk\,\alpha(n)+n)\) |
+
+카테고리별로 수행하므로 전체는 대략 다음과 같다.
+
+\[
+\sum_{c=1}^{C} O\!\left(n_c m + n_c z \bar{L}_c + n_c k \log k\right)
+\]
+
+\(k\)가 고정되고 n-gram이 문서를 잘 구분하면 \(\bar{L}\)이 작아져 실질적으로 **\(O(nm + nk)\) 근처**가 된다. 이는 본문 SequenceMatcher 전수 비교 \(O(n^2 m)\)보다 훨씬 작다.
+
+일일 운영 규모 예: \(n \sim 10^2\!-\!10^3\), \(m \le 2000\), \(k=10\)이면 TF-IDF 구축과 inverted similarity가 지배 항이며, pair 후보는 최대 약 \(O(nk)\) 수준으로 제한된다.

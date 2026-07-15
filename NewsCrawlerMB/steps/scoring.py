@@ -4,8 +4,8 @@ from collections import defaultdict
 
 from common.logger import PipelineLogger
 from common.models import Article, active_articles, count_active
+from common.priority import load_priority_press
 from common.settings import Settings
-from common.storage import load_json_config
 
 
 def assign_base_scores(
@@ -42,9 +42,8 @@ def apply_bonus_and_resort(
     settings: Settings,
     logger: PipelineLogger,
 ) -> list[Article]:
-    """priority_press(1~5) × weight를 bonus로 합산 후 재정렬한다."""
-    priority_path = settings.config_dir / "priority_press.json"
-    priority_press = load_json_config(priority_path)
+    """priority_press 등급 × weight를 bonus로 합산 후 재정렬한다."""
+    priority_press = load_priority_press(settings)
     weight = settings.priority_press_bonus_weight
     input_active = count_active(articles)
 
@@ -65,7 +64,7 @@ def apply_bonus_and_resort(
 
     logger.info(
         f"추가 점수 합산 및 재정렬 완료 "
-        f"(PRIORITY_PRESS_BONUS_WEIGHT={weight}, 예: priority5→bonus{5 * weight})"
+        f"(PRIORITY_PRESS_BONUS_WEIGHT={weight}, 예: priority10→bonus{10 * weight})"
     )
     logger.step_counts("Step8.BonusScore", input_active, count_active(articles))
     return articles
