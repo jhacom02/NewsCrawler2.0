@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
+
+from common.models import Article, active_articles
+
+_NEAR_MISS_N = 3
+_PREVIEW_CHARS = 400
+
+# UI labels: important | not_important | unsure
+_LEGACY_LABELS = {
+    "must_read": "important",
+    "ok": "important",
+    "missed": "important",
+    "skip": "not_important",
+}
+
+
+def _preview(text: str | None) -> str:
+    if not text:
+        return ""
+    text = text.strip()
+    if len(text) <= _PREVIEW_CHARS:
+        return text
+    return text[:_PREVIEW_CHARS] + "..."
+
+
+def normalize_selection_label(label: str) -> str:
+    label = (label or "").strip()
+    return _LEGACY_LABELS.get(label, label)
+
+
+def _article_row(article: Article) -> dict[str, Any]:
+    return {
+        "article_id": article.article_id,
+        "category": article.category,
+        "title": article.title,
+        "press": article.press,
+        "link": article.link,
+        "final_score": article.final_score,
+        "bonus_score": article.bonus_score,
+        "ai_rank": article.ai_rank,
+        "search_order": article.search_order,
+        "body_preview": _preview(article.body),
+        "human_label": "",
+        "memo": "",
+    }
+
+
+def _sort_key(article: Article) -> tuple:
+    return (
+        -(article.final_score or 0),
+        -(article.bonus_score or 0),
+        article.ai_rank if article.ai_rank is not None else 10**9,
+        article.search_order,
+    )
+
+
+def _row_key(category: str, kind: str, article_id: str) -> tuple[str, str, str]:
+    return (category, kind, article_id)
+
+
+def _merge_labels(
+    categories: list[dict[str, Any]],
+    previous: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    if not previous:
+        return categories
+    labels: dict[tuple[str, str, str], dict[str, str]] = {}
+    for cat in previous.get("categories") or []:
+        name = str(cat.get("category") or "")
+        for kind in ("selected", "near_miss"):
+            for row in cat.get(kind) or []:
+                labels[_row_key(name, kind, str(row.get("article_id") or ""))] = {
+                    "human_label": normalize_selection_label(
+                        str(row.get("human_label") or "")
+                    ),
+                    "memo": str(row.get("memo") or ""),
+                }
+    for cat in categories:
+        name = str(cat.get("category") or "")
+        for kind in ("selected", "near_miss"):
+            for row in cat.get(kind) or []:
+                saved = labels.get(_row_key(name, kind, str(row.get("article_id") or "")))
+                if saved:
+                    row["human_label"] = saved["human_label"]
+                    row["memo"] = saved["memo"]
+    return categories
+
+
+def build_selection_review(
+    *,
+    date: str,
+    scored_articles: list[Article],
+    selected_articles: list[Article],
+    category_order: list[str],
+    top_n: int = 3,
+    previous: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build selection_review.json: TopN + near-miss per category."""
+    selected_ids = {a.article_id for a in selected_articles}
+    by_category: dict[str, list[Article]] = defaultdict(list)
+    for article in active_articles(scored_articles):
+        by_category[article.category].append(article)
+
+    categories: list[dict[str, Any]] = []
+    for category in category_order:
+        items = sorted(by_category.get(category, []), key=_sort_key)
+        selected_rows = [
+            _article_row(a) for a in items if a.article_id in selected_ids
+        ][:top_n]
+        # Preserve TopN order from select_top when possible
+        order = {
+            a.article_id: i
+            for i, a in enumerate(selected_articles)
+            if a.category == category
+        }
+        selected_rows.sort(key=lambda r: order.get(r["article_id"], 10**9))
+
+        near_miss_rows: list[dict[str, Any]] = []
+        for article in items:
+            if article.article_id in selected_ids:
+                continue
+            near_miss_rows.append(_article_row(article))
+            if len(near_miss_rows) >= _NEAR_MISS_N:
+                break
+
+        categories.append(
+            {
+                "category": category,
+                "selected": selected_rows,
+                "near_miss": near_miss_rows,
+            }
+        )
+
+    categories = _merge_labels(categories, previous)
+    return {"date": date, "categories": categories}
