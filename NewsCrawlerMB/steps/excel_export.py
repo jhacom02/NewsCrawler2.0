@@ -71,7 +71,7 @@ def export_excel(
     output_dir = settings.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    end_label = settings.collect_end_date
+    end_label = settings.search_date
     file_name = f"[{end_label}] FICC_News.xlsx"
     file_path = output_dir / file_name
 

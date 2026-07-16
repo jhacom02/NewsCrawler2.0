@@ -38,6 +38,7 @@ def _article_row(article: Article) -> dict[str, Any]:
         "title": article.title,
         "press": article.press,
         "link": article.link,
+        "date": article.date,
         "final_score": article.final_score,
         "bonus_score": article.bonus_score,
         "ai_rank": article.ai_rank,

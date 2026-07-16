@@ -10,32 +10,35 @@
   <header class="top">
     <h1>FICC NewsCrawler Review</h1>
     <label>
-      Date
+      Date: 
       <select id="dateSelect"></select>
     </label>
     <nav class="tabs" aria-label="Review tabs">
-      <button type="button" class="tab active" data-tab="dedupe">Duplicate</button>
-      <button type="button" class="tab" data-tab="selection">Selection</button>
-      <button type="button" class="tab" data-tab="summary">KPI Summary</button>
+      <div class="tabs-container">
+        <button type="button" class="tab active" data-tab="dedupe">Deduplication</button>
+        <button type="button" class="tab" data-tab="selection">Selection</button>
+        <button type="button" class="tab" data-tab="summary">KPI Summary</button>
+      </div>
+      <div class="tabs-save">
+        <button type="button" id="saveBtn">Save</button>
+      </div>
     </nav>
   </header>
 
   <main>
     <section id="panel-dedupe" class="panel active">
-      <div class="toolbar">
-        <span id="dedupeStatus" class="status"></span>
-        <button type="button" id="saveDedupe" class="primary">Save</button>
+      <div class="panel-header">
+        <div id="dedupeFilters" class="filter-bar" aria-label="Duplicate filters"></div>
+        <span id="dedupeStatus" class="status status-line"></span>
       </div>
-      <div id="dedupeFilters" class="filter-bar" aria-label="Duplicate filters"></div>
       <div id="dedupeList" class="list"></div>
     </section>
 
     <section id="panel-selection" class="panel">
-      <div class="toolbar">
-        <span id="selectionStatus" class="status"></span>
-        <button type="button" id="saveSelection" class="primary">Save</button>
+      <div class="panel-header">
+        <div id="selectionFilters" class="filter-bar" aria-label="Selection filters"></div>
+        <span id="selectionStatus" class="status status-line"></span>
       </div>
-      <div id="selectionFilters" class="filter-bar" aria-label="Selection filters"></div>
       <div id="selectionList" class="list"></div>
     </section>
 
