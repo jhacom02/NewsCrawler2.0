@@ -11,13 +11,19 @@ NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory
 ├── README.md
 ├── .gitignore
 ├── .cursorignore
-├── deduplication_theory_v3.md     # 본문 중복 제거 이론 (참고)
+├── .cursor/rules/                 # Cursor 프로젝트 규칙
+├── deduplication_theory_v2.md     # 본문 중복 제거 이론 (참고)
+├── deduplication_theory_v3.md
 └── NewsCrawlerMB/                 # 앱 루트 (실행 cwd)
     ├── main.py                    # 전체 파이프라인 오케스트레이션
     ├── run_daily.bat
     ├── requirements.txt
-    ├── .env.example
-    ├── config/                    # query / press / priority / noise JSON
+    ├── .env / .env.example
+    ├── config/
+    │   ├── query.json
+    │   ├── press.json
+    │   ├── priority_press.json
+    │   └── noise_keyword.json
     ├── common/                    # models, settings, storage, logger, dates, priority
     ├── steps/                     # 단계별 모듈 (하위 폴더 없음)
     │   ├── search.py
@@ -26,18 +32,21 @@ NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory
     │   ├── body_fetch.py
     │   ├── body_dedupe.py
     │   ├── excel_export.py
-    │   ├── ai_sort.py / ai_client.py / ai_summary.py / ai_prompts.py
+    │   ├── ai_client.py / ai_prompts.py / ai_sort.py / ai_summary.py
     │   ├── scoring.py
     │   ├── top_select.py
     │   └── telegram_format.py / telegram_send.py
     ├── maintenance/
     │   ├── admin/                 # 로컬 리뷰 UI (index.html, admin.js, admin.css)
-    │   ├── eval/
+    │   ├── eval/                  # dedupe_review / selection_review / sweep
     │   └── tests/
-    ├── logs/
-    ├── results/YYYY-MM-DD/
-    └── output/                    # [{end_date}] FICC_News.xlsx
+    ├── logs/                      # log_{search_date}.txt
+    ├── output_json/YYYY-MM-DD/    # RESULTS_DIR — 단계별 JSON · review
+    └── output_excel/              # OUTPUT_DIR — [{search_date}] FICC_News.xlsx
 ```
+
+경로 기본값(코드): env 미설정 시 `results/`, `output/`.  
+`.env.example`·권장 운영 경로는 **`output_json/`**, **`output_excel/`** 입니다. Admin·리뷰 JSON도 `RESULTS_DIR`(보통 `output_json/`)을 봅니다.
 
 ---
 
@@ -88,7 +97,7 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 | 3 | `steps.title_dedupe` | 제목 SequenceMatcher + Jaccard → 클러스터 대표는 `priority` → 최신 `date` → `search_order` |
 | 4 | `steps.body_fetch` | trafilatura 원문 추출 |
 | 5 | `steps.body_dedupe` | SHA256 exact → TF-IDF (+ shadow / `dedupe_review.json`). 대표는 title과 동일 picker |
-| — | `steps.excel_export` | 생존 기사 카테고리별 Excel (`OUTPUT_DIR`) |
+| — | `steps.excel_export` | 생존 기사 카테고리별 Excel (`OUTPUT_DIR`, 예: `output_excel/`) |
 | 6 | `steps.ai_sort` | 카테고리별 AI 정렬 |
 | 7–8 | `steps.scoring` | base_score → priority_press bonus |
 | 9 | `steps.top_select` | 카테고리 Top N → `selection_review.json` |
@@ -108,11 +117,13 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 
 ## 로그 및 중간 결과
 
-### 로그 (`logs/log_YYYY-MM-DD.txt`)
+### 로그 (`logs/log_{search_date}.txt`)
 
-각 단계별로 입력/출력/제거/오류 건수와 주요 예외를 기록합니다. 콘솔에도 동일하게 출력됩니다.
+파일명의 날짜는 **실행 달력이 아니라** `SEARCH_DATE`(미설정 시 수집 창 `end_date` 라벨)입니다.  
+예: 7/16 06:00에 전일(7/15)을 수집하면 `log_2026-07-15.txt`에 append됩니다.  
+각 단계별로 입력/출력/제거/오류 건수와 주요 예외를 기록하며, 콘솔에도 동일하게 출력됩니다.
 
-### 결과 JSON (`results/YYYY-MM-DD/`)
+### 결과 JSON (`RESULTS_DIR` / `{search_date}/`, 예: `output_json/YYYY-MM-DD/`)
 
 단계별 스냅샷이 저장됩니다.
 
@@ -133,6 +144,13 @@ selection_review.json
 11_telegram_payload.json
 ai_usage.json
 ```
+
+### Excel (`OUTPUT_DIR`, 예: `output_excel/`)
+
+본문 중복 제거 직후 생존 기사를 카테고리별 시트로 저장합니다.
+
+- 파일명: `[{search_date}] FICC_News.xlsx`
+- 자동 열기: `EXCEL_AUTO_OPEN` (기본 true). 스케줄러에서는 `false` 또는 `--no-excel-open` 권장
 
 ### Article 필드
 
@@ -176,7 +194,7 @@ ai_usage.json
 
 - **Step 5** (body dedupe 직후): `dedupe_review.json` 재생성
 - **Step 9** (Top N 선별 직후): `selection_review.json` 재생성
-- 파이프라인이 같은 날짜 폴더(`results/YYYY-MM-DD/`)에 이미 review JSON이 있으면, **pair·기사 키가 같을 때 `human_label` / `memo`만 이어 붙입니다.** 나머지 필드(제목, score, 대표 기사 등)는 최신 실행 결과로 덮어씁니다.
+- 파이프라인이 같은 날짜 폴더(`output_json/YYYY-MM-DD/` 등 `RESULTS_DIR`)에 이미 review JSON이 있으면, **pair·기사 키가 같을 때 `human_label` / `memo`만 이어 붙입니다.** 나머지 필드(제목, score, 대표 기사 등)는 최신 실행 결과로 덮어씁니다.
 - Admin UI는 디스크의 JSON을 읽습니다. **브라우저를 새로고침하거나 날짜를 다시 선택**해야 화면에 반영됩니다. Admin 서버를 켠 채로 파이프라인을 돌려도 자동 polling은 없습니다.
 
 ### 관리자 페이지 활용 매뉴얼
@@ -184,7 +202,7 @@ ai_usage.json
 로컬 HTML UI(`maintenance/admin/`)로 `dedupe_review.json` / `selection_review.json`을 비교·라벨·저장합니다.  
 **실서비스(텔레그램)를 바꾸지 않습니다.** 사람이 표본을 보고 threshold·prompts·config를 고치기 위한 QA 도구입니다.
 
-- 외부 공개·인증 없음 — 앱 루트 `results/`만 읽기·쓰기
+- 외부 공개·인증 없음 — `RESULTS_DIR`(예: `output_json/`)만 읽기·쓰기
 - 전량 라벨 불필요 — 의심 표본 위주 (주 2회 정도 권장)
 - 날짜마다 기사 집합이 다름 — 고정 학습 데이터셋이 아님
 
@@ -202,13 +220,13 @@ python -m maintenance.admin
 포트 변경: `python -m maintenance.admin --port 8790`  
 종료: 터미널 `Ctrl+C`
 
-전제: 해당 일자에 파이프라인이 한 번 이상 돌아 `results/YYYY-MM-DD/dedupe_review.json`, `selection_review.json`이 있어야 합니다.
+전제: 해당 일자에 파이프라인이 한 번 이상 돌아 `output_json/YYYY-MM-DD/dedupe_review.json`, `selection_review.json`이 있어야 합니다.
 
 #### 2. 화면 구성
 
 | 영역 | 역할 |
 |------|------|
-| 날짜 | `results/` 하위 폴더 목록 (최신순). 바꾸면 해당 일 JSON 재로드 |
+| 날짜 | `RESULTS_DIR` 하위 폴더 목록 (최신순). 바꾸면 해당 일 JSON 재로드 |
 | **Duplicate** | 본문 중복 제거 pair 검수 |
 | **Selection** | 카테고리별 Top3 + near-miss 검수 (카테고리 헤더 ▾로 접기/펼치기) |
 | **KPI Summary** | 저장된 라벨 기준 KPI |
@@ -321,7 +339,7 @@ memo는 보조(한 줄). 거의 안 써도 됩니다.
 
 ```bash
 python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
-# 결과: results/<date>/dedupe_sweep.json
+# 결과: output_json/<date>/dedupe_sweep.json  (RESULTS_DIR)
 ```
 
 `04_article_text_saved.json`에 여러 threshold를 대입해 drop 건수만 비교합니다. 매일 돌리지 않습니다.
@@ -346,7 +364,7 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 | 전량 라벨하려고 함 | 표본·경계·이상치만 |
 | `unsure`를 많이 쌓고 Precision만 봄 | unsure는 분모 제외 — 판단 가능 건을 Duplicate / Not duplicate로 |
 | Admin이 텔레그램을 고친다고 오해 | Admin은 JSON 라벨만. 전송은 live Top3 경로 |
-| 파이프라인 재실행 후 Admin 화면이 그대로 | `results/` JSON은 갱신됨 — 브라우저 **새로고침** 또는 날짜 재선택 |
+| 파이프라인 재실행 후 Admin 화면이 그대로 | `RESULTS_DIR` JSON은 갱신됨 — 브라우저 **새로고침** 또는 날짜 재선택 |
 
 관련 env: `BODY_TFIDF_COSINE_THRESHOLD`, `BODY_DEDUPE_SHADOW_ENABLED`, `BODY_DEDUPE_SHADOW_THRESHOLD` (`.env.example` 참고).
 
@@ -384,6 +402,15 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 
 threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 `.env`에서 관리합니다. 전체 목록은 `.env.example`을 참고하세요.
 
+주요 경로 변수:
+
+| 변수 | `.env.example` 예시 | 코드 기본(미설정 시) |
+|------|---------------------|----------------------|
+| `RESULTS_DIR` | `...\output_json` | `results/` |
+| `OUTPUT_DIR` | `...\output_excel` | `output/` |
+| `LOGS_DIR` | `...\logs` | `logs/` |
+| `CONFIG_DIR` | `...\config` | `config/` |
+
 ### `config/*.json` — 비즈니스 설정
 
 | 파일 | 용도 |
@@ -414,7 +441,8 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 4. 동작: `run_daily.bat` 실행
 5. 시작 위치: `NewsCrawlerMB\NewsCrawlerMB`
 
-로그는 `logs/log_YYYY-MM-DD.txt`에 자동 저장됩니다.
+로그는 `logs/log_{search_date}.txt`에 자동 저장됩니다.  
+스케줄 실행 시 Excel 빈 창이 뜨면 `.env`에서 `EXCEL_AUTO_OPEN=false` 하거나 `python main.py --no-excel-open`을 쓰면 됩니다.
 
 ---
 
@@ -435,9 +463,10 @@ python -m pytest maintenance/tests/test_telegram.py -q    # 텔레그램 1통 �
 
 | 증상 | 확인 위치 |
 |------|----------|
-| 단계별 처리 건수 | `logs/log_YYYY-MM-DD.txt` |
-| 중간 데이터 | `results/YYYY-MM-DD/*.json` |
-| AI 사용량 | `results/YYYY-MM-DD/ai_usage.json` |
+| 단계별 처리 건수 | `logs/log_{search_date}.txt` |
+| 중간 데이터 | `output_json/YYYY-MM-DD/*.json` (`RESULTS_DIR`) |
+| AI 사용량 | `output_json/YYYY-MM-DD/ai_usage.json` |
+| Excel | `output_excel/[{search_date}] FICC_News.xlsx` (`OUTPUT_DIR`) |
 | AI `http_429` / rate limit | 로그 `[AI] retryable http_429`·`Retry-After` sleep 후 회복 여부. 지속 시 `OPENAI_MIN_INTERVAL_SEC` 상향 |
 | AI `quota_exceeded` | `ai_usage.json` error + OpenAI 계정 잔액/티어 (코드 재시도로 해결 불가) |
 | 텔레그램 실패 | 로그 + `logs/telegram_failed_*.txt` |
