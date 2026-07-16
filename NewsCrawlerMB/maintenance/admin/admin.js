@@ -5,6 +5,12 @@
     selection: null,
     dirtyDedupe: false,
     dirtySelection: false,
+    dirtyDedupeIds: new Set(),
+    dirtySelectionIds: new Set(),
+    saving: false,
+    focusDedupeIdx: null,
+    focusSelection: null,
+    collapsedCategories: new Set(),
     filters: {
       dedupe: {
         categories: new Set(),
@@ -28,6 +34,18 @@
   const dedupeFiltersEl = $("dedupeFilters");
   const selectionFiltersEl = $("selectionFilters");
   const kpiBox = $("kpiBox");
+  const saveBtn = $("saveBtn");
+
+  const JUDGE_DEDUPE = [
+    { value: "duplicate", label: "Duplicate", key: "T", role: "positive" },
+    { value: "not_duplicate", label: "Not duplicate", key: "F", role: "negative" },
+    { value: "unsure", label: "Unsure", key: "U", role: "neutral" },
+  ];
+  const JUDGE_SELECTION = [
+    { value: "important", label: "Important", key: "T", role: "positive" },
+    { value: "not_important", label: "Not important", key: "F", role: "negative" },
+    { value: "unsure", label: "Unsure", key: "U", role: "neutral" },
+  ];
 
   const DEDUPE_LABELS = ["duplicate", "not_duplicate", "unsure", "not_labeled"];
   const SELECTION_LABELS = [
@@ -37,8 +55,49 @@
     "not_labeled",
   ];
 
+  const OPTION_DISPLAY = {
+    not_labeled: "Unreviewed",
+    duplicate: "Duplicate",
+    not_duplicate: "Not duplicate",
+    unsure: "Unsure",
+    important: "Important",
+    not_important: "Not important",
+    live_drop: "live_drop",
+    shadow_only: "shadow_only",
+    selected: "selected",
+    near_miss: "near_miss",
+  };
+
+  function activeTabName() {
+    return document.querySelector(".tab.active")?.dataset.tab || "dedupe";
+  }
+
+  function setSaving(on) {
+    state.saving = on;
+    document.querySelectorAll(".judge").forEach((b) => {
+      b.disabled = on;
+    });
+    updateSaveButton();
+  }
+
+  function updateSaveButton() {
+    if (!saveBtn) return;
+    const tab = activeTabName();
+    const onSummary = tab === "summary";
+    saveBtn.hidden = onSummary;
+    saveBtn.disabled = onSummary || state.saving;
+    const dirty =
+      tab === "dedupe"
+        ? state.dirtyDedupe
+        : tab === "selection"
+          ? state.dirtySelection
+          : false;
+    saveBtn.title = dirty ? "Unsaved changes" : "Save labels for the active tab";
+  }
+
   function setStatus(el, text) {
-    $(el).textContent = text || "";
+    const node = $(el);
+    if (node) node.textContent = text || "";
   }
 
   async function api(path, options) {
@@ -73,6 +132,10 @@
     )}</span></span>`;
   }
 
+  function optionDisplay(value) {
+    return OPTION_DISPLAY[value] || String(value);
+  }
+
   function sideHtml(side, heading, { emptyPreview = false } = {}) {
     let preview = "";
     if (side.body_preview) {
@@ -80,29 +143,40 @@
     } else if (emptyPreview) {
       preview = `<div class="preview empty-preview">원문 미리보기 없음 (파이프라인 재실행 후 생성)</div>`;
     }
+    const roleClass = String(heading || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-");
+    const dateStr =
+      side.date != null && String(side.date) !== "" ? String(side.date) : "";
+    const link = linkHtml(side.link);
+    const metaBits = [dateStr ? esc(dateStr) : "", link].filter(Boolean);
     return `
       <div class="side">
-        <h3>${esc(heading)}</h3>
+        <h3 class="side-role side-role-${esc(roleClass)}">${esc(heading)}</h3>
         <div class="title">${esc(side.title || "")}</div>
         <div class="identity">
           ${metaItem("category", side.category)}
           ${metaItem("press", side.press)}
           ${metaItem("index", side.article_id)}
         </div>
-        <div>${side.date} · ${linkHtml(side.link)}</div>
+        <div class="side-meta">${metaBits.join(" · ")}</div>
         ${preview}
       </div>`;
   }
 
-  function labelButtons(labels, selected, attrs) {
-    return labels
-      .map((lab) => {
-        const attrStr = Object.entries(attrs)
-          .map(([k, v]) => `${k}="${esc(v)}"`)
-          .join(" ");
-        return `<button type="button" data-label="${esc(lab)}" class="${
-          selected === lab ? "selected" : ""
-        }" ${attrStr}>${esc(lab)}</button>`;
+  function renderJudgeButtons(defs, selected, attrs) {
+    const attrStr = Object.entries(attrs)
+      .map(([k, v]) => `${k}="${esc(v)}"`)
+      .join(" ");
+    const disabled = state.saving ? "disabled" : "";
+    return defs
+      .map((d) => {
+        const sel = selected === d.value ? "selected" : "";
+        return `<button type="button" class="judge judge--${d.role} ${sel}" data-label="${esc(
+          d.value
+        )}" ${attrStr} ${disabled}><span class="keycap">${esc(
+          d.key
+        )}</span>${esc(d.label)}</button>`;
       })
       .join("");
   }
@@ -123,6 +197,14 @@
       return normalizeSelectionLabel(raw) || "not_labeled";
     }
     return (raw || "").trim() || "not_labeled";
+  }
+
+  function isReviewedLabel(label, kind) {
+    const v = effectiveLabel(label, kind);
+    if (kind === "dedupe") {
+      return v === "duplicate" || v === "not_duplicate" || v === "unsure";
+    }
+    return v === "important" || v === "not_important" || v === "unsure";
   }
 
   function uniqueSorted(values) {
@@ -164,6 +246,90 @@
     );
   }
 
+  function formatReviewStatus({ reviewed, total, showing, dirtyCount }) {
+    let text = `${reviewed} / ${total} reviewed`;
+    if (showing != null && showing !== total) {
+      text += ` · ${showing} showing`;
+    }
+    if (dirtyCount > 0) {
+      text += ` · ${dirtyCount} unsaved`;
+    }
+    return text;
+  }
+
+  function markDedupeDirty(idx) {
+    state.dirtyDedupe = true;
+    state.dirtyDedupeIds.add(String(idx));
+  }
+
+  function markSelectionDirty(cIdx, skind, rIdx) {
+    state.dirtySelection = true;
+    state.dirtySelectionIds.add(`${cIdx}:${skind}:${rIdx}`);
+  }
+
+  function chipSummary(selectedSet) {
+    const n = selectedSet.size;
+    if (n === 0) return "All";
+    if (n === 1) return optionDisplay([...selectedSet][0]);
+    return `${n} selected`;
+  }
+
+  function countForFilterAxis(scope, key, optionValue) {
+    if (scope === "dedupe") {
+      const items = state.dedupe?.items || [];
+      const f = state.filters.dedupe;
+      return items.filter((item) => {
+        const category = (item.candidate && item.candidate.category) || "";
+        const source = item.source || "";
+        const label = effectiveLabel(item.human_label, "dedupe");
+        if (key !== "categories" && f.categories.size && !f.categories.has(category)) {
+          return false;
+        }
+        if (key !== "sources" && f.sources.size && !f.sources.has(source)) {
+          return false;
+        }
+        if (key !== "labels" && f.labels.size && !f.labels.has(label)) {
+          return false;
+        }
+        if (key === "categories") return category === optionValue;
+        if (key === "sources") return source === optionValue;
+        return label === optionValue;
+      }).length;
+    }
+
+    const cats = state.selection?.categories || [];
+    const f = state.filters.selection;
+    let n = 0;
+    for (const cat of cats) {
+      for (const [kind, sourceLabel] of [
+        ["selected", "selected"],
+        ["near_miss", "near_miss"],
+      ]) {
+        for (const row of cat[kind] || []) {
+          const label = effectiveLabel(row.human_label, "selection");
+          if (
+            key !== "categories" &&
+            f.categories.size &&
+            !f.categories.has(cat.category)
+          ) {
+            continue;
+          }
+          if (key !== "sources" && f.sources.size && !f.sources.has(sourceLabel)) {
+            continue;
+          }
+          if (key !== "labels" && f.labels.size && !f.labels.has(label)) {
+            continue;
+          }
+          if (key === "categories" && cat.category !== optionValue) continue;
+          if (key === "sources" && sourceLabel !== optionValue) continue;
+          if (key === "labels" && label !== optionValue) continue;
+          n += 1;
+        }
+      }
+    }
+    return n;
+  }
+
   function dropdownHtml(scope, key, options, selectedSet) {
     if (!options.length) {
       return `<div class="filter-menu" data-scope="${esc(scope)}" data-key="${esc(
@@ -174,30 +340,62 @@
       state.filters[scope].open === key ? "open" : ""
     }" data-scope="${esc(scope)}" data-key="${esc(key)}">
       ${options
-        .map(
-          (opt) =>
-            `<button type="button" class="filter-option ${
-              selectedSet.has(opt) ? "selected" : ""
-            }" data-scope="${esc(scope)}" data-key="${esc(key)}" data-value="${esc(
-              opt
-            )}">${esc(opt)}</button>`
-        )
+        .map((opt) => {
+          const selected = selectedSet.has(opt);
+          const count = countForFilterAxis(scope, key, opt);
+          return `<button type="button" class="filter-option ${
+            selected ? "selected" : ""
+          }" data-scope="${esc(scope)}" data-key="${esc(key)}" data-value="${esc(
+            opt
+          )}"><span class="opt-check">${selected ? "✓" : ""}</span><span class="opt-label">${esc(
+            optionDisplay(opt)
+          )}</span><span class="opt-count">${count}</span></button>`;
+        })
         .join("")}
     </div>`;
   }
 
-  function pillWrap(scope, key, title, selectedSet, options) {
-    const count = selectedSet.size;
-    const has = count > 0;
+  function chipWrap(scope, key, title, selectedSet, options) {
+    const has = selectedSet.size > 0;
     const open = state.filters[scope].open === key;
-    return `<div class="filter-pill-wrap">
-      <button type="button" class="filter-pill ${has ? "has-value" : ""} ${
-        open ? "active" : ""
-      }" data-scope="${esc(scope)}" data-filter-toggle="${esc(key)}">
-        ${esc(title)}${has ? `<span class="pill-count">(${count})</span>` : ""}
-      </button>
+    const summary = chipSummary(selectedSet);
+    const clearBtn = has
+      ? `<button type="button" class="filter-chip-clear" data-scope="${esc(
+          scope
+        )}" data-filter-clear="${esc(key)}" aria-label="Clear ${esc(
+          title
+        )}">×</button>`
+      : "";
+    return `<div class="filter-chip-wrap">
+      <div class="filter-chip ${has ? "has-value" : ""} ${
+        open ? "open" : ""
+      }" role="button" tabindex="0" data-scope="${esc(
+        scope
+      )}" data-filter-toggle="${esc(key)}">
+        <span class="chip-label">${esc(title)}:</span>
+        <span class="chip-value">${esc(summary)}</span>
+        ${clearBtn}
+        <span class="chip-caret">▾</span>
+      </div>
       ${dropdownHtml(scope, key, options, selectedSet)}
     </div>`;
+  }
+
+  function filtersHaveAny(scope) {
+    const f = state.filters[scope];
+    return f.categories.size + f.sources.size + f.labels.size > 0;
+  }
+
+  function renderFilterBar(scope, el, axis) {
+    if (!el) return;
+    const f = state.filters[scope];
+    const chips = axis
+      .map(([key, title, options]) => chipWrap(scope, key, title, f[key], options))
+      .join("");
+    const resetDisabled = filtersHaveAny(scope) ? "" : "disabled";
+    el.innerHTML = `${chips}<button type="button" class="filter-reset" data-scope="${esc(
+      scope
+    )}" data-filter-reset ${resetDisabled}>Reset filters</button>`;
   }
 
   function renderDedupeFilters() {
@@ -207,17 +405,15 @@
       return;
     }
     const items = state.dedupe.items || [];
-    const f = state.filters.dedupe;
     const categories = uniqueSorted(
       items.map((i) => (i.candidate && i.candidate.category) || "")
     );
     const sources = uniqueSorted(items.map((i) => i.source || ""));
-
-    dedupeFiltersEl.innerHTML = [
-      pillWrap("dedupe", "categories", "Category", f.categories, categories),
-      pillWrap("dedupe", "sources", "Source", f.sources, sources),
-      pillWrap("dedupe", "labels", "Label", f.labels, DEDUPE_LABELS),
-    ].join("");
+    renderFilterBar("dedupe", dedupeFiltersEl, [
+      ["categories", "Category", categories],
+      ["sources", "Source", sources],
+      ["labels", "Review status", DEDUPE_LABELS],
+    ]);
   }
 
   function renderSelectionFilters() {
@@ -227,37 +423,76 @@
       return;
     }
     const cats = state.selection.categories || [];
-    const f = state.filters.selection;
     const categories = uniqueSorted(cats.map((c) => c.category || ""));
     const sources = ["selected", "near_miss"];
-
-    selectionFiltersEl.innerHTML = [
-      pillWrap("selection", "categories", "Category", f.categories, categories),
-      pillWrap("selection", "sources", "Source", f.sources, sources),
-      pillWrap("selection", "labels", "Label", f.labels, SELECTION_LABELS),
-    ].join("");
+    renderFilterBar("selection", selectionFiltersEl, [
+      ["categories", "Category", categories],
+      ["sources", "Source", sources],
+      ["labels", "Review status", SELECTION_LABELS],
+    ]);
   }
 
   function updateDedupeStatus(visibleCount, total) {
-    const dirty = state.dirtyDedupe ? " · unsaved" : "";
-    const filterNote =
-      visibleCount !== total ? ` · ${visibleCount} showing` : "";
+    const items = state.dedupe?.items || [];
+    const reviewed = items.filter((i) =>
+      isReviewedLabel(i.human_label, "dedupe")
+    ).length;
     setStatus(
       "dedupeStatus",
-      `${total} pairs${filterNote}${dirty}`
+      formatReviewStatus({
+        reviewed,
+        total: total ?? items.length,
+        showing: visibleCount,
+        dirtyCount: state.dirtyDedupeIds.size,
+      })
     );
+    updateSaveButton();
   }
 
-  function updateSelectionStatus(visibleArticles, totalArticles, catCount) {
-    const dirty = state.dirtySelection ? " · unsaved" : "";
-    const filterNote =
-      visibleArticles !== totalArticles
-        ? ` · ${visibleArticles} showing`
-        : "";
+  function updateSelectionStatus(visibleArticles, totalArticles) {
+    const cats = state.selection?.categories || [];
+    let reviewed = 0;
+    for (const cat of cats) {
+      for (const row of cat.selected || []) {
+        if (isReviewedLabel(row.human_label, "selection")) reviewed += 1;
+      }
+      for (const row of cat.near_miss || []) {
+        if (isReviewedLabel(row.human_label, "selection")) reviewed += 1;
+      }
+    }
+    const total = totalArticles ?? countSelectionArticles(cats);
     setStatus(
       "selectionStatus",
-      `${catCount} categories · ${totalArticles} articles${filterNote}${dirty}`
+      formatReviewStatus({
+        reviewed,
+        total,
+        showing: visibleArticles,
+        dirtyCount: state.dirtySelectionIds.size,
+      })
     );
+    updateSaveButton();
+  }
+
+  function applyDedupeLabel(idx, next) {
+    if (!state.dedupe || state.saving) return;
+    const item = state.dedupe.items[idx];
+    if (!item) return;
+    const cur = item.human_label || "";
+    item.human_label = cur === next ? "" : next;
+    state.focusDedupeIdx = idx;
+    markDedupeDirty(idx);
+    renderDedupe();
+  }
+
+  function applySelectionLabel(cIdx, skind, rIdx, next) {
+    if (!state.selection || state.saving) return;
+    const row = state.selection.categories[cIdx]?.[skind]?.[rIdx];
+    if (!row) return;
+    const cur = normalizeSelectionLabel(row.human_label);
+    row.human_label = cur === next ? "" : next;
+    state.focusSelection = { cIdx, skind, rIdx };
+    markSelectionDirty(cIdx, skind, rIdx);
+    renderSelection();
   }
 
   function renderDedupe() {
@@ -279,13 +514,13 @@
       .map((item, idx) => {
         const show = dedupeItemMatches(item);
         if (show) visible += 1;
-        const buttons = labelButtons(
-          ["duplicate", "not_duplicate", "unsure"],
-          item.human_label,
-          { "data-kind": "dedupe", "data-idx": String(idx) }
-        );
+        const buttons = renderJudgeButtons(JUDGE_DEDUPE, item.human_label, {
+          "data-kind": "dedupe",
+          "data-idx": String(idx),
+        });
+        const focused = state.focusDedupeIdx === idx ? "is-focused" : "";
         return `
-          <article class="pair" data-idx="${idx}" style="${
+          <article class="pair ${focused}" data-idx="${idx}" style="${
             show ? "" : "display:none"
           }">
             <div class="pair-meta">
@@ -295,11 +530,11 @@
               ${metaItem("score", item.body_tfidf_score)}
             </div>
             <div class="cols">
-              ${sideHtml(item.candidate || {}, "dropped")}
               ${sideHtml(item.representative || {}, "selected")}
+              ${sideHtml(item.candidate || {}, "dropped")}
             </div>
-            <div class="actions">${buttons}</div>
-            <textarea class="memo" data-kind="dedupe" data-idx="${idx}" placeholder="memo">${esc(
+            <div class="actions judge-row">${buttons}</div>
+            <textarea class="memo memo-quiet" rows="1" data-kind="dedupe" data-idx="${idx}" placeholder="memo">${esc(
               item.memo || ""
             )}</textarea>
           </article>`;
@@ -320,7 +555,7 @@
     const totalArticles = countSelectionArticles(cats);
     renderSelectionFilters();
     if (!cats.length) {
-      updateSelectionStatus(0, 0, 0);
+      updateSelectionStatus(0, 0);
       selectionList.innerHTML = `<div class="empty">항목 없음</div>`;
       return;
     }
@@ -344,20 +579,26 @@
                 if (show) visibleArticles += 1;
                 const rank = rIdx + 1;
                 const current = normalizeSelectionLabel(row.human_label);
-                const buttons = labelButtons(
-                  ["important", "not_important", "unsure"],
-                  current,
-                  {
-                    "data-kind": "selection",
-                    "data-cidx": String(cIdx),
-                    "data-skind": kind,
-                    "data-ridx": String(rIdx),
-                  }
-                );
+                const buttons = renderJudgeButtons(JUDGE_SELECTION, current, {
+                  "data-kind": "selection",
+                  "data-cidx": String(cIdx),
+                  "data-skind": kind,
+                  "data-ridx": String(rIdx),
+                });
                 const heading =
                   kind === "selected" ? `Top #${rank}` : `Near-miss #${rank}`;
+                const fs = state.focusSelection;
+                const focused =
+                  fs &&
+                  fs.cIdx === cIdx &&
+                  fs.skind === kind &&
+                  fs.rIdx === rIdx
+                    ? "is-focused"
+                    : "";
                 return `
-                  <article class="pair" style="${show ? "" : "display:none"}">
+                  <article class="pair ${focused}" data-cidx="${cIdx}" data-skind="${kind}" data-ridx="${rIdx}" style="${
+                    show ? "" : "display:none"
+                  }">
                     <div class="pair-meta">
                       ${metaItem("source", sourceLabel)}
                       ${metaItem("ai_rank", row.ai_rank)}
@@ -367,8 +608,8 @@
                     <div class="cols single">
                       ${sideHtml(row, heading, { emptyPreview: true })}
                     </div>
-                    <div class="actions">${buttons}</div>
-                    <textarea class="memo" data-kind="selection" data-cidx="${cIdx}" data-skind="${kind}" data-ridx="${rIdx}" placeholder="memo">${esc(
+                    <div class="actions judge-row">${buttons}</div>
+                    <textarea class="memo memo-quiet" rows="1" data-kind="selection" data-cidx="${cIdx}" data-skind="${kind}" data-ridx="${rIdx}" placeholder="memo">${esc(
                       row.memo || ""
                     )}</textarea>
                   </article>`;
@@ -386,13 +627,22 @@
               )
             )
         );
-        return `<div class="cat-block" style="${
-          anyVisible ? "" : "display:none"
-        }"><h2>${esc(cat.category)}</h2>${blocks}</div>`;
+        const collapsed = state.collapsedCategories.has(cat.category);
+        return `<div class="cat-block ${collapsed ? "is-collapsed" : ""}" data-category="${esc(
+          cat.category
+        )}" style="${anyVisible ? "" : "display:none"}">
+          <button type="button" class="cat-toggle" data-cat-toggle="${esc(
+            cat.category
+          )}" aria-expanded="${collapsed ? "false" : "true"}">
+            <span class="cat-caret" aria-hidden="true"></span>
+            <h2>${esc(cat.category)}</h2>
+          </button>
+          <div class="cat-body">${blocks}</div>
+        </div>`;
       })
       .join("");
 
-    updateSelectionStatus(visibleArticles, totalArticles, cats.length);
+    updateSelectionStatus(visibleArticles, totalArticles);
   }
 
   function fmtPct(v) {
@@ -403,13 +653,13 @@
   function pctTone(v, { goodHigh = true } = {}) {
     if (v == null) return "";
     if (goodHigh) {
-      if (v >= 0.9) return "ok";
-      if (v < 0.7) return "danger";
-      return "warn";
+      if (v >= 0.9) return "tone-pos";
+      if (v < 0.7) return "tone-neg";
+      return "tone-neu";
     }
-    if (v <= 0.1) return "ok";
-    if (v >= 0.3) return "danger";
-    return "warn";
+    if (v <= 0.1) return "tone-pos";
+    if (v >= 0.3) return "tone-neg";
+    return "tone-neu";
   }
 
   function kpiRow(label, hint, value) {
@@ -436,14 +686,14 @@
 
       kpiBox.className = "kpi-page";
       kpiBox.innerHTML = `
-        <p class="kpi-intro">날짜 <strong>${esc(
+        <p class="kpi-intro">Date <strong>${esc(
           state.date
-        )}</strong> — 저장된 라벨만 집계합니다. 탭에서 저장한 뒤 이 화면을 다시 열면 갱신됩니다.</p>
+        )}</strong> - Saved labels only. Re-open after save.</p>
         <div class="kpi">
           <section class="kpi-card">
             <header>
-              <h2>중복 제거</h2>
-              <p>live/shadow drop pair에 대한 human_label 기준</p>
+              <h2>Deduplication</h2>
+              <p>Selected & dropped pairs</p>
             </header>
             <div class="kpi-hero">
               <div class="kpi-metric">
@@ -454,26 +704,22 @@
               </div>
               <div class="kpi-metric">
                 <span class="kpi-value ${
-                  d.false_positives > 0 ? "danger" : ""
+                  d.false_positives > 0 ? "tone-neg" : ""
                 }">${esc(dash(d.false_positives))}</span>
                 <span class="kpi-label">False positives</span>
               </div>
             </div>
             <ul class="kpi-rows">
-              ${kpiRow("Labeled", "라벨이 있는 pair 수", d.labeled)}
-              ${kpiRow("duplicate", "drop이 맞음 (TP)", d.duplicate)}
-              ${kpiRow(
-                "not_duplicate",
-                "잘못 버림 (FP)",
-                d.not_duplicate
-              )}
-              ${kpiRow("unsure", "Precision 분모에서 제외", d.unsure)}
+              ${kpiRow("Labeled", "pairs with a label", d.labeled)}
+              ${kpiRow("Duplicate", "drop correct (TP)", d.duplicate)}
+              ${kpiRow("Not duplicate", "wrong drop (FP)", d.not_duplicate)}
+              ${kpiRow("Unsure", "excluded from precision", d.unsure)}
             </ul>
           </section>
           <section class="kpi-card">
             <header>
-              <h2>중요 선별</h2>
-              <p>Top3 · near-miss — important / not_important / unsure</p>
+              <h2>Selection</h2>
+              <p>Top3 & Near-miss</p>
             </header>
             <div class="kpi-hero">
               <div class="kpi-metric">
@@ -490,23 +736,15 @@
               </div>
             </div>
             <ul class="kpi-rows">
-              ${kpiRow("Top3 labeled", "selected에 라벨이 있는 건수", s.selected_labeled)}
-              ${kpiRow("Top3 important", "유지·중요", s.top3_important)}
-              ${kpiRow("Top3 not_important", "노이즈", s.top3_not_important)}
-              ${kpiRow("Top3 unsure", "분모 제외", s.top3_unsure)}
+              ${kpiRow("Top3 labeled", "labeled selected", s.selected_labeled)}
+              ${kpiRow("Important", "keep / important", s.top3_important)}
+              ${kpiRow("Not important", "noise", s.top3_not_important)}
+              ${kpiRow("Unsure", "excluded", s.top3_unsure)}
+              ${kpiRow("Near-miss labeled", "labeled near-miss", s.near_miss_labeled)}
+              ${kpiRow("Near-miss important", "missed Top3", s.near_miss_important)}
               ${kpiRow(
-                "Near-miss labeled",
-                "near-miss에 라벨이 있는 건수",
-                s.near_miss_labeled
-              )}
-              ${kpiRow(
-                "Near-miss important",
-                "Top3 누락으로 본 건",
-                s.near_miss_important
-              )}
-              ${kpiRow(
-                "Near-miss not_important",
-                "제외가 맞음",
+                "Near-miss not important",
+                "correctly excluded",
                 s.near_miss_not_important
               )}
             </ul>
@@ -518,7 +756,16 @@
     }
   }
 
-  function resetFilters() {
+  function resetFilters(scope) {
+    if (scope) {
+      state.filters[scope] = {
+        categories: new Set(),
+        sources: new Set(),
+        labels: new Set(),
+        open: null,
+      };
+      return;
+    }
     state.filters.dedupe = {
       categories: new Set(),
       sources: new Set(),
@@ -533,10 +780,30 @@
     };
   }
 
+  function closeFilterMenus() {
+    let changed = false;
+    if (state.filters.dedupe.open) {
+      state.filters.dedupe.open = null;
+      changed = true;
+      renderDedupeFilters();
+    }
+    if (state.filters.selection.open) {
+      state.filters.selection.open = null;
+      changed = true;
+      renderSelectionFilters();
+    }
+    return changed;
+  }
+
   async function loadDate(date) {
     state.date = date;
     state.dirtyDedupe = false;
     state.dirtySelection = false;
+    state.dirtyDedupeIds = new Set();
+    state.dirtySelectionIds = new Set();
+    state.focusDedupeIdx = null;
+    state.focusSelection = null;
+    state.collapsedCategories = new Set();
     state.dedupe = null;
     state.selection = null;
     resetFilters();
@@ -556,6 +823,7 @@
     }
     renderDedupe();
     renderSelection();
+    updateSaveButton();
     if (document.querySelector('.tab[data-tab="summary"].active')) {
       renderKpi();
     }
@@ -574,12 +842,170 @@
     await loadDate(dates[0]);
   }
 
+  function firstVisibleDedupeIdx() {
+    const items = state.dedupe?.items || [];
+    for (let i = 0; i < items.length; i++) {
+      if (dedupeItemMatches(items[i])) return i;
+    }
+    return null;
+  }
+
+  function listVisibleDedupeIdx() {
+    const items = state.dedupe?.items || [];
+    const out = [];
+    for (let i = 0; i < items.length; i++) {
+      if (dedupeItemMatches(items[i])) out.push(i);
+    }
+    return out;
+  }
+
+  function paintDedupeFocus(idx, { scroll = true } = {}) {
+    if (idx == null) return;
+    state.focusDedupeIdx = idx;
+    if (!dedupeList) return;
+    dedupeList.querySelectorAll("article.pair.is-focused").forEach((el) => {
+      el.classList.remove("is-focused");
+    });
+    const el = dedupeList.querySelector(`article.pair[data-idx="${idx}"]`);
+    if (el) {
+      el.classList.add("is-focused");
+      if (scroll) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+
+  function selectionFocusKey(fs) {
+    if (!fs) return "";
+    return `${fs.cIdx}:${fs.skind}:${fs.rIdx}`;
+  }
+
+  function listVisibleSelectionFocus() {
+    const cats = state.selection?.categories || [];
+    const out = [];
+    for (let cIdx = 0; cIdx < cats.length; cIdx++) {
+      const cat = cats[cIdx];
+      for (const [skind, sourceLabel] of [
+        ["selected", "selected"],
+        ["near_miss", "near_miss"],
+      ]) {
+        const rows = cat[skind] || [];
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          if (selectionRowMatches(cat.category, sourceLabel, rows[rIdx])) {
+            out.push({ cIdx, skind, rIdx });
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function firstVisibleSelectionFocus() {
+    const list = listVisibleSelectionFocus();
+    return list.length ? list[0] : null;
+  }
+
+  function paintSelectionFocus(fs, { scroll = true } = {}) {
+    if (!fs) return;
+    state.focusSelection = fs;
+    if (!selectionList) return;
+    selectionList.querySelectorAll("article.pair.is-focused").forEach((el) => {
+      el.classList.remove("is-focused");
+    });
+    const el = selectionList.querySelector(
+      `article.pair[data-cidx="${fs.cIdx}"][data-skind="${fs.skind}"][data-ridx="${fs.rIdx}"]`
+    );
+    if (el) {
+      el.classList.add("is-focused");
+      if (scroll) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+
+  function focusNextSection() {
+    const tab = activeTabName();
+    if (tab === "dedupe") {
+      const vis = listVisibleDedupeIdx();
+      if (!vis.length) return;
+      const cur = state.focusDedupeIdx;
+      const pos = vis.indexOf(cur);
+      let target;
+      if (pos < 0) target = vis[0];
+      else if (pos < vis.length - 1) target = vis[pos + 1];
+      else target = vis[pos];
+      paintDedupeFocus(target);
+      return;
+    }
+    if (tab === "selection") {
+      const vis = listVisibleSelectionFocus();
+      if (!vis.length) return;
+      const curKey = selectionFocusKey(state.focusSelection);
+      const pos = vis.findIndex((f) => selectionFocusKey(f) === curKey);
+      let target;
+      if (pos < 0) target = vis[0];
+      else if (pos < vis.length - 1) target = vis[pos + 1];
+      else target = vis[pos];
+      paintSelectionFocus(target);
+    }
+  }
+
+  function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (el.isContentEditable) return true;
+    return false;
+  }
+
+  async function saveCurrentTab() {
+    if (!state.date || state.saving) return false;
+    const tab = activeTabName();
+    if (tab !== "dedupe" && tab !== "selection") return false;
+    setSaving(true);
+    try {
+      if (tab === "dedupe") {
+        if (!state.dedupe) return false;
+        await api(`/api/review/dedupe?date=${encodeURIComponent(state.date)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: state.dedupe.items }),
+        });
+        state.dirtyDedupe = false;
+        state.dirtyDedupeIds.clear();
+        const items = state.dedupe.items || [];
+        updateDedupeStatus(items.filter(dedupeItemMatches).length, items.length);
+      } else {
+        if (!state.selection) return false;
+        await api(
+          `/api/review/selection?date=${encodeURIComponent(state.date)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ categories: state.selection.categories }),
+          }
+        );
+        state.dirtySelection = false;
+        state.dirtySelectionIds.clear();
+        const cats = state.selection.categories || [];
+        const total = countSelectionArticles(cats);
+        updateSelectionStatus(total, total);
+      }
+      return true;
+    } catch (err) {
+      const statusId = tab === "selection" ? "selectionStatus" : "dedupeStatus";
+      setStatus(statusId, `저장 실패: ${err.message}`);
+      return false;
+    } finally {
+      setSaving(false);
+      if (tab === "dedupe") renderDedupe();
+      else renderSelection();
+    }
+  }
+
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
       document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
       $(`panel-${btn.dataset.tab}`).classList.add("active");
+      updateSaveButton();
       if (btn.dataset.tab === "summary") renderKpi();
     });
   });
@@ -587,6 +1013,29 @@
   dateSelect.addEventListener("change", () => loadDate(dateSelect.value));
 
   function onFilterBarClick(e) {
+    const clearBtn = e.target.closest("[data-filter-clear]");
+    if (clearBtn) {
+      e.stopPropagation();
+      e.preventDefault();
+      const scope = clearBtn.dataset.scope;
+      const key = clearBtn.dataset.filterClear;
+      state.filters[scope][key].clear();
+      state.filters[scope].open = null;
+      if (scope === "dedupe") renderDedupe();
+      else renderSelection();
+      return;
+    }
+
+    const resetBtn = e.target.closest("[data-filter-reset]");
+    if (resetBtn) {
+      e.stopPropagation();
+      const scope = resetBtn.dataset.scope;
+      resetFilters(scope);
+      if (scope === "dedupe") renderDedupe();
+      else renderSelection();
+      return;
+    }
+
     const option = e.target.closest(".filter-option[data-value]");
     if (option) {
       e.stopPropagation();
@@ -608,37 +1057,36 @@
       f.open = f.open === key ? null : key;
       if (scope === "dedupe") renderDedupeFilters();
       else renderSelectionFilters();
+      return;
     }
+  }
+
+  function onFilterBarKeydown(e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const toggle = e.target.closest("[data-filter-toggle]");
+    if (!toggle) return;
+    e.preventDefault();
+    toggle.click();
   }
 
   dedupeFiltersEl.addEventListener("click", onFilterBarClick);
   selectionFiltersEl.addEventListener("click", onFilterBarClick);
+  dedupeFiltersEl.addEventListener("keydown", onFilterBarKeydown);
+  selectionFiltersEl.addEventListener("keydown", onFilterBarKeydown);
 
   document.addEventListener("click", (e) => {
     if (e.target.closest(".filter-bar")) return;
-    let changed = false;
-    if (state.filters.dedupe.open) {
-      state.filters.dedupe.open = null;
-      changed = true;
-      renderDedupeFilters();
-    }
-    if (state.filters.selection.open) {
-      state.filters.selection.open = null;
-      changed = true;
-      renderSelectionFilters();
-    }
-    void changed;
+    closeFilterMenus();
   });
 
   dedupeList.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-kind='dedupe']");
-    if (!btn || !state.dedupe) return;
-    const idx = Number(btn.dataset.idx);
-    const next = btn.dataset.label;
-    const cur = state.dedupe.items[idx].human_label || "";
-    state.dedupe.items[idx].human_label = cur === next ? "" : next;
-    state.dirtyDedupe = true;
-    renderDedupe();
+    const pair = e.target.closest("article.pair[data-idx]");
+    if (pair) {
+      paintDedupeFocus(Number(pair.dataset.idx), { scroll: false });
+    }
+    const btn = e.target.closest("button.judge[data-kind='dedupe']");
+    if (!btn || !state.dedupe || state.saving) return;
+    applyDedupeLabel(Number(btn.dataset.idx), btn.dataset.label);
   });
 
   dedupeList.addEventListener("input", (e) => {
@@ -646,24 +1094,44 @@
     if (!ta || !state.dedupe) return;
     const idx = Number(ta.dataset.idx);
     state.dedupe.items[idx].memo = ta.value;
-    state.dirtyDedupe = true;
+    markDedupeDirty(idx);
+    paintDedupeFocus(idx, { scroll: false });
     const items = state.dedupe.items || [];
-    const visible = items.filter(dedupeItemMatches).length;
-    updateDedupeStatus(visible, items.length);
+    updateDedupeStatus(items.filter(dedupeItemMatches).length, items.length);
   });
 
   selectionList.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-kind='selection']");
-    if (!btn || !state.selection) return;
-    const cIdx = Number(btn.dataset.cidx);
-    const rIdx = Number(btn.dataset.ridx);
-    const kind = btn.dataset.skind;
-    const next = btn.dataset.label;
-    const row = state.selection.categories[cIdx][kind][rIdx];
-    const cur = normalizeSelectionLabel(row.human_label);
-    row.human_label = cur === next ? "" : next;
-    state.dirtySelection = true;
-    renderSelection();
+    const toggle = e.target.closest("[data-cat-toggle]");
+    if (toggle) {
+      e.preventDefault();
+      const name = toggle.dataset.catToggle;
+      if (state.collapsedCategories.has(name)) {
+        state.collapsedCategories.delete(name);
+      } else {
+        state.collapsedCategories.add(name);
+      }
+      renderSelection();
+      return;
+    }
+    const pair = e.target.closest("article.pair[data-cidx]");
+    if (pair) {
+      paintSelectionFocus(
+        {
+          cIdx: Number(pair.dataset.cidx),
+          skind: pair.dataset.skind,
+          rIdx: Number(pair.dataset.ridx),
+        },
+        { scroll: false }
+      );
+    }
+    const btn = e.target.closest("button.judge[data-kind='selection']");
+    if (!btn || !state.selection || state.saving) return;
+    applySelectionLabel(
+      Number(btn.dataset.cidx),
+      btn.dataset.skind,
+      Number(btn.dataset.ridx),
+      btn.dataset.label
+    );
   });
 
   selectionList.addEventListener("input", (e) => {
@@ -673,7 +1141,8 @@
     const rIdx = Number(ta.dataset.ridx);
     const kind = ta.dataset.skind;
     state.selection.categories[cIdx][kind][rIdx].memo = ta.value;
-    state.dirtySelection = true;
+    markSelectionDirty(cIdx, kind, rIdx);
+    paintSelectionFocus({ cIdx, skind: kind, rIdx }, { scroll: false });
     const cats = state.selection.categories || [];
     let visible = 0;
     for (const cat of cats) {
@@ -684,44 +1153,71 @@
         if (selectionRowMatches(cat.category, "near_miss", row)) visible += 1;
       }
     }
-    updateSelectionStatus(visible, countSelectionArticles(cats), cats.length);
+    updateSelectionStatus(visible, countSelectionArticles(cats));
   });
 
-  $("saveDedupe").addEventListener("click", async () => {
-    if (!state.date || !state.dedupe) return;
-    try {
-      await api(`/api/review/dedupe?date=${encodeURIComponent(state.date)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: state.dedupe.items }),
-      });
-      state.dirtyDedupe = false;
-      const items = state.dedupe.items || [];
-      updateDedupeStatus(items.filter(dedupeItemMatches).length, items.length);
-    } catch (err) {
-      setStatus("dedupeStatus", `저장 실패: ${err.message}`);
+  document.addEventListener("keydown", async (e) => {
+    if (e.key === "Escape") {
+      if (closeFilterMenus()) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    const isCtrlEnter =
+      e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (isCtrlEnter) {
+      if (activeTabName() === "summary") return;
+      e.preventDefault();
+      const ok = await saveCurrentTab();
+      if (ok) focusNextSection();
+      return;
+    }
+
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isTypingTarget(e.target)) return;
+    if (e.target.closest("[data-filter-toggle]")) return;
+    if (state.saving) return;
+
+    if (e.key === "Enter") {
+      if (activeTabName() === "summary") return;
+      e.preventDefault();
+      focusNextSection();
+      return;
+    }
+
+    const key = e.key.toLowerCase();
+    if (key !== "t" && key !== "f" && key !== "u") return;
+
+    const tab = activeTabName();
+    if (tab === "dedupe") {
+      const map = { t: "duplicate", f: "not_duplicate", u: "unsure" };
+      let idx = state.focusDedupeIdx;
+      const item = state.dedupe?.items?.[idx];
+      if (idx == null || !item || !dedupeItemMatches(item)) {
+        idx = firstVisibleDedupeIdx();
+      }
+      if (idx == null) return;
+      e.preventDefault();
+      applyDedupeLabel(idx, map[key]);
+      return;
+    }
+
+    if (tab === "selection") {
+      const map = { t: "important", f: "not_important", u: "unsure" };
+      let focus = state.focusSelection;
+      if (!focus) focus = firstVisibleSelectionFocus();
+      if (!focus) return;
+      e.preventDefault();
+      applySelectionLabel(focus.cIdx, focus.skind, focus.rIdx, map[key]);
     }
   });
 
-  $("saveSelection").addEventListener("click", async () => {
-    if (!state.date || !state.selection) return;
-    try {
-      await api(
-        `/api/review/selection?date=${encodeURIComponent(state.date)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ categories: state.selection.categories }),
-        }
-      );
-      state.dirtySelection = false;
-      const cats = state.selection.categories || [];
-      const total = countSelectionArticles(cats);
-      updateSelectionStatus(total, total, cats.length);
-    } catch (err) {
-      setStatus("selectionStatus", `저장 실패: ${err.message}`);
-    }
-  });
+  if (saveBtn) {
+    saveBtn.addEventListener("click", async () => {
+      await saveCurrentTab();
+    });
+  }
 
   initDates().catch((err) => {
     setStatus("dedupeStatus", `초기화 실패: ${err.message}`);

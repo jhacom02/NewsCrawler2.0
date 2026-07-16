@@ -208,94 +208,103 @@ python -m maintenance.admin
 
 | 영역 | 역할 |
 |------|------|
-| 날짜 | `results/` 하위 폴더 목록 (최신순). 날짜를 바꾸면 해당 일 JSON을 다시 로드 |
-| **중복** 탭 | 본문 중복 제거 pair 검사 |
-| **선별** 탭 | 카테고리별 Top3 + near-miss 검사 |
-| **요약** 탭 | 저장된 라벨 기준 KPI |
+| 날짜 | `results/` 하위 폴더 목록 (최신순). 바꾸면 해당 일 JSON 재로드 |
+| **Duplicate** | 본문 중복 제거 pair 검수 |
+| **Selection** | 카테고리별 Top3 + near-miss 검수 (카테고리 헤더 ▾로 접기/펼치기) |
+| **KPI Summary** | 저장된 라벨 기준 KPI |
+| **Save** | 활성 탭(Duplicate/Selection) 라벨·memo를 JSON에 저장 |
 
-라벨을 눌러도 디스크에 바로 쓰이지 않습니다. 각 탭의 **저장**을 눌러야 JSON에 반영됩니다.  
-저장 후 **요약** 탭을 다시 열면 KPI가 갱신됩니다.
+라벨을 눌러도 디스크에 바로 쓰이지 않습니다. 헤더 **Save**(또는 `Ctrl+Enter`)로 저장해야 JSON에 반영됩니다.  
+저장 후 **KPI Summary**를 다시 열면 KPI가 갱신됩니다.
+
+**필터** (Duplicate / Selection 공통)
+
+- chip: `Category` / `Source` / `Review status` — 현재 선택값 표시 (`All` 또는 값 / `N selected`)
+- chip의 **×**: 해당 축만 초기화 · **Reset filters**: 전부 초기화
+- `Review status` 내부 key는 `labels` (저장값: `duplicate` / `not_labeled` 등). UI만 Review status
+- 상태줄 예: `34 / 97 reviewed · 11 showing · 3 unsaved` (필터·미저장 시에만 showing / unsaved)
+
+**키보드** (memo·select 포커스가 아닐 때)
+
+| 키 | 동작 |
+|----|------|
+| `T` / `F` / `U` | 포커스 카드 판정 (탭별 저장값은 아래 표) |
+| `Enter` | 다음 보이는 카드로 이동 |
+| `Ctrl+Enter` | Save 후 다음 카드로 이동 |
+| `Esc` | 열린 필터 popover 닫기 |
+
+카드(섹션)를 클릭하면 연한 초록 테두리로 포커스가 표시됩니다.
 
 #### 3. 세션 진행 순서 (권장 15–30분)
 
-1. 상단에서 **검사할 날짜** 선택 (보통 어제·오늘)  
-2. **중복** 탭 → 아래 우선순위로 일부 pair 라벨 → **저장**  
-3. **선별** 탭 → 카테고리마다 Top3·near-miss 훑기 → **저장**  
-4. **요약** 탭 KPI 확인  
-5. 메모해 둔 패턴이 있으면 **설정 1건만** 수정 (한 번에 여러 개 바꾸지 않음)  
-6. 다음 파이프라인 실행 후 같은 방식으로 재확인  
+1. 상단에서 **검사할 날짜** 선택  
+2. **Duplicate** → 필터로 표본 줄이기 → `T`/`F`/`U` 또는 버튼으로 판정 → **Save**  
+3. **Selection** → 카테고리 펼쳐 Top3·near-miss 훑기 → **Save**  
+4. **KPI Summary** 확인  
+5. 패턴이 있으면 **설정 1건만** 수정  
+6. 다음 파이프라인 실행 후 재확인  
 
 전 pair를 다 찍을 필요 없습니다. 샘플 상한(대략 tfidf 80 + exact 20 + shadow 50)이어도, 애매한 것·점수 경계·shadow_only·이상 Top3만 보면 됩니다.
 
-#### 4. 중복 탭 — 보는 법 · 찍는 법
+#### 4. Duplicate 탭 — 보는 법 · 찍는 법
 
-각 카드:
+각 카드 (좌우):
 
 | UI | 의미 |
 |----|------|
-| 왼쪽 **dropped** | 파이프라인이 **버린**(또는 shadow에서 버릴 후보로 잡은) 기사 |
-| 오른쪽 **selected** | **남긴** 대표 기사 |
-| `source` | `live_drop` = 실서비스에서 실제 drop / `shadow_only` = live는 통과·shadow만 후보 |
+| 왼쪽 **selected** | **남긴** 대표 기사 |
+| 오른쪽 **dropped** | 파이프라인이 **버린**(또는 shadow 후보) 기사 |
+| `source` | `live_drop` = 실서비스 drop / `shadow_only` = live 통과·shadow만 후보 |
 | `drop_reason` | `body_tfidf_duplicate` 또는 `body_exact_duplicate` |
 | score | TF-IDF 유사도 (exact는 없을 수 있음) |
-| body_preview · 원문 | 같은 뉴스인지 다른 인사이트인지 판단용 |
 
-**라벨**
+**판정 버튼** (화면 표시 → 저장값)
 
-| 버튼 | 언제 | KPI 영향 |
-|------|------|----------|
-| `duplicate` | 사실상 같은 이야기 → drop이 맞음 | Precision 분자 ↑ |
-| `not_duplicate` | 서로 다른 재료/인사이트인데 잘못 버림 (FP) | Precision ↓, FP ↑ |
-| `unsure` | 판단 보류 | Precision 계산에서 제외 |
-| memo | “금리 vs 수급이 다름” 등 짧은 이유 | — |
+| 표시 (키) | 저장값 | 언제 | KPI |
+|-----------|--------|------|-----|
+| Duplicate (`T`) | `duplicate` | 같은 이야기 → drop이 맞음 | Precision ↑ |
+| Not duplicate (`F`) | `not_duplicate` | 다른 재료인데 잘못 버림 (FP) | Precision ↓ |
+| Unsure (`U`) | `unsure` | 보류 | Precision 분모 제외 |
+
+memo는 보조(한 줄). 거의 안 써도 됩니다.
 
 **무엇을 먼저 볼까**
 
-1. score가 live threshold 근처인 `live_drop` (잘못 자를 위험이 큼)  
+1. score가 live threshold 근처인 `live_drop`  
 2. 제목은 비슷한데 preview 핵심이 다른 쌍 → FP 후보  
-3. `shadow_only` — 진짜 중복이면 live가 **덜 버린** 것 → threshold 하향 검토  
-4. `exact`는 보통 `duplicate`로 짧게 확인만
+3. `shadow_only` — 진짜 중복이면 live threshold 하향 검토  
+4. `exact`는 보통 `duplicate`로 짧게 확인
 
-판단 기준(실무): 텔레그램에 **둘 다** 나가도 트레이더에게 새 정보가 있으면 `not_duplicate`, 한쪽만으로 충분하면 `duplicate`.
+판단 기준: 텔레그램에 **둘 다** 나가도 새 정보가 있으면 `not_duplicate`, 한쪽만으로 충분하면 `duplicate`.
 
-#### 5. 선별 탭 — 보는 법 · 찍는 법
+#### 5. Selection 탭 — 보는 법 · 찍는 법
 
-카테고리마다:
+카테고리 헤더의 **세모(▾)** 로 본문을 접거나 펼칩니다.
 
-- **Top (selected)** — 실제 Top3 (텔레그램 후보에 들어간 것)  
-- **Near-miss** — 점수상 바로 아래 (최대 3) — “빠졌을 때 아쉬운지” 보는 칸  
+- **Top (selected)** — 실제 Top3  
+- **Near-miss** — 점수상 바로 아래 (최대 3)
 
-카드 구성은 중복 탭과 같음: 메타(`#` · source · press · score) → 제목/언론사/id → 점수 박스 → **원문 미리보기** → 라벨 · memo.
+**판정** (표시 → 저장값)
 
-**라벨 (3가지, Top3·near-miss 공통)**
-
-| 버튼 | Top3에서 | Near-miss에서 |
-|------|----------|---------------|
-| `important` | Top3에 올라온 것이 맞음 / 중요 | Top3에 올렸어야 함 (누락) |
-| `not_important` | Top3 노이즈 (빼는 편이 나음) | 떨어져도 됨 · 관심 밖 |
-| `unsure` | 판단 보류 (KPI 분모 제외) | 판단 보류 (KPI 분모 제외) |
+| 표시 (키) | 저장값 | Top3에서 | Near-miss에서 |
+|-----------|--------|----------|---------------|
+| Important (`T`) | `important` | Top3가 맞음 | Top3에 올렸어야 함 |
+| Not important (`F`) | `not_important` | Top3 노이즈 | 제외해도 됨 |
+| Unsure (`U`) | `unsure` | 보류 | 보류 |
 
 *(구 `must_read`/`ok`/`missed` → `important`, `skip` → `not_important`로 로드 시 합쳐집니다.)*
 
-**카테고리별 체크리스트 (짧게)**
-
-1. Top3 세 줄만 읽고: 데스크 관점에 쓸 만한가?  
-2. 하나라도 “왜 이게 올라왔지?” → `not_important` + memo  
-3. near-miss에 더 중요한 기사가 있으면 → `important`  
-4. 전 카테고리 전수보다, **이상해 보이는 카테고리·그날 이슈 있는 축** 우선  
-
-#### 6. 요약 탭 — KPI 읽는 법
+#### 6. KPI Summary — 읽는 법
 
 | KPI | 보는 포인트 | 목표 감각 |
 |-----|-------------|-----------|
 | Precision | live drop이 맞았는지 | ≥ 90% |
-| FP (`not_duplicate`) | 잘못된 삭제 | 최소화 |
-| Top3 important rate | selected 중 `important / (important + not_important)` | 높게 유지 |
-| Top3 not_important | 노이즈 | 줄이기 |
-| Miss rate | near-miss 중 `important / (important + not_important)` | 줄이기 |
+| FP (Not duplicate) | 잘못된 삭제 | 최소화 |
+| Top3 important rate | Important / (Important + Not important) | 높게 유지 |
+| Miss rate | near-miss 중 Important 비율 | 줄이기 |
 
-라벨이 거의 없으면 KPI는 `-`에 가깝습니다. **며칠치·수십 건 이상** 쌓인 뒤 추세를 보는 편이 안전합니다.  
-한 숫자만으로 threshold를 급격히 바꾸지 말고, memo에 남은 **반복 패턴**과 함께 봅니다.
+라벨이 거의 없으면 KPI는 `-`에 가깝습니다. **며칠치·수십 건** 쌓인 뒤 추세를 보는 편이 안전합니다.  
+한 숫자만으로 threshold를 급격히 바꾸지 마세요.
 
 #### 7. 라벨 → 설정 반영 (주 1회, 1건만)
 
@@ -321,7 +330,7 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 
 ```text
 매일  : 파이프라인 → review JSON 자동 생성 (Admin 불필요)
-수·금 : Admin 15–30분 라벨 · 저장 · 요약 KPI 메모
+수·금 : Admin 15–30분 판정 · Save · KPI Summary 확인
 주 1회: 패턴 1건 → .env 또는 prompts/config 수정 → 다음 며칠 관찰
 ```
 
@@ -332,10 +341,10 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 
 | 실수 | 대응 |
 |------|------|
-| 라벨만 누르고 저장 안 함 | 탭마다 **저장** 필수 |
+| 라벨만 누르고 Save 안 함 | 헤더 **Save** 또는 `Ctrl+Enter` |
 | 요약만 보고 설정 3개 동시 변경 | **1건만** 바꿔야 원인 추적 가능 |
 | 전량 라벨하려고 함 | 표본·경계·이상치만 |
-| `unsure`를 많이 쌓고 Precision만 봄 | unsure는 분모 제외 — 판단 가능 건을 `duplicate`/`not_duplicate`로 |
+| `unsure`를 많이 쌓고 Precision만 봄 | unsure는 분모 제외 — 판단 가능 건을 Duplicate / Not duplicate로 |
 | Admin이 텔레그램을 고친다고 오해 | Admin은 JSON 라벨만. 전송은 live Top3 경로 |
 | 파이프라인 재실행 후 Admin 화면이 그대로 | `results/` JSON은 갱신됨 — 브라우저 **새로고침** 또는 날짜 재선택 |
 
@@ -366,6 +375,7 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 - `ai_summary`가 `[]`인 기사는 제목과 링크만 출력
 - 기사가 없는 카테고리는 `[카테고리]` 헤더만 출력
 - 푸터 시각은 **전송 시점**의 현재 시각(`HH:MM`)
+
 ---
 
 ## 설정

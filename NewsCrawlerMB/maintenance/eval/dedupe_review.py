@@ -33,6 +33,7 @@ def _side(
             "title": "",
             "press": "",
             "link": "",
+            "date": "",
             "body_preview": "",
         }
     body_src = article
@@ -44,6 +45,7 @@ def _side(
         "title": article.title,
         "press": article.press,
         "link": article.link,
+        "date": article.date,
         "body_preview": _preview(body_src.body),
     }
 
