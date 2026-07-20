@@ -741,12 +741,22 @@
   }
 
   function fmtPct(v) {
-    if (v == null) return "-";
+    if (v == null || Number(v) === 0) return "-";
     return `${(v * 100).toFixed(1)}%`;
   }
 
+  function kpiNum(v) {
+    if (v == null || v === "" || Number(v) === 0) return "-";
+    return String(v);
+  }
+
+  function kpiCount(v) {
+    if (v == null || Number(v) === 0) return "-";
+    return `${v}건`;
+  }
+
   function pctTone(v, { goodHigh = true } = {}) {
-    if (v == null) return "";
+    if (v == null || Number(v) === 0) return "";
     if (goodHigh) {
       if (v >= 0.9) return "tone-pos";
       if (v < 0.7) return "tone-neg";
@@ -757,13 +767,38 @@
     return "tone-neu";
   }
 
-  function kpiRow(label, hint, value) {
-    return `<li>
+  function kpiRow(label, hint, value, { level } = {}) {
+    const cls =
+      level === "child"
+        ? "kpi-row--child"
+        : level === "parent"
+          ? "kpi-row--parent"
+          : "";
+    return `<li class="${cls}">
       <span class="row-label">${esc(label)}${
         hint ? `<small>${esc(hint)}</small>` : ""
       }</span>
       <span class="row-value">${esc(value)}</span>
     </li>`;
+  }
+
+  function top3HighRate(bands) {
+    if (!bands) return null;
+    let highN = 0;
+    let totalN = 0;
+    for (const key of ["high", "medium", "low", "not_evaluated"]) {
+      const n = Number((bands[key] || {}).n_band) || 0;
+      totalN += n;
+      if (key === "high") highN = n;
+    }
+    if (totalN <= 0) return null;
+    return highN / totalN;
+  }
+
+  function falsePositiveRate(d) {
+    const decided = (d.duplicate || 0) + (d.not_duplicate || 0);
+    if (decided <= 0) return null;
+    return d.not_duplicate / decided;
   }
 
   async function renderKpi() {
@@ -775,20 +810,20 @@
       const data = await api(`/api/kpi?date=${encodeURIComponent(state.date)}`);
       const d = data.kpi.dedupe;
       const s = data.kpi.selection;
+      const t = data.kpi.selection_threshold;
       const precisionTone = pctTone(d.precision, { goodHigh: true });
       const okTone = pctTone(s.top3_important_rate, { goodHigh: true });
       const missTone = pctTone(s.miss_rate, { goodHigh: false });
+      const fpRate = falsePositiveRate(d);
+      const fpTone = pctTone(fpRate, { goodHigh: false });
 
       kpiBox.className = "kpi-page";
       kpiBox.innerHTML = `
-        <p class="kpi-intro">Date <strong>${esc(
-          state.date
-        )}</strong> - Saved labels only. Re-open after save.</p>
         <div class="kpi">
           <section class="kpi-card">
             <header>
               <h2>Deduplication</h2>
-              <p>Selected & dropped pairs</p>
+              <p>선별·제외 페어에 대한 라벨 결과</p>
             </header>
             <div class="kpi-hero">
               <div class="kpi-metric">
@@ -798,23 +833,25 @@
                 <span class="kpi-label">Precision</span>
               </div>
               <div class="kpi-metric">
-                <span class="kpi-value ${
-                  d.false_positives > 0 ? "tone-neg" : ""
-                }">${esc(dash(d.false_positives))}</span>
-                <span class="kpi-label">False positives</span>
+                <span class="kpi-value ${fpTone}">${fmtPct(fpRate)}</span>
+                <span class="kpi-label">False positive rate</span>
               </div>
             </div>
             <ul class="kpi-rows">
-              ${kpiRow("Labeled", "pairs with a label", d.labeled)}
-              ${kpiRow("Duplicate", "drop correct (TP)", d.duplicate)}
-              ${kpiRow("Not duplicate", "wrong drop (FP)", d.not_duplicate)}
-              ${kpiRow("Unsure", "excluded from precision", d.unsure)}
+              ${kpiRow("Deduplication Labeled", "", kpiNum(d.labeled), {
+                level: "parent",
+              })}
+              ${kpiRow("Duplicate", "", kpiNum(d.duplicate), { level: "child" })}
+              ${kpiRow("Not duplicate", "", kpiNum(d.not_duplicate), {
+                level: "child",
+              })}
+              ${kpiRow("Unsure", "", kpiNum(d.unsure), { level: "child" })}
             </ul>
           </section>
           <section class="kpi-card">
             <header>
-              <h2>Selection</h2>
-              <p>Top3 & Near-miss</p>
+              <h2>Selection - Importance</h2>
+              <p>Top3 및 Near-miss 중요도 라벨 결과</p>
             </header>
             <div class="kpi-hero">
               <div class="kpi-metric">
@@ -831,90 +868,218 @@
               </div>
             </div>
             <ul class="kpi-rows">
-              ${kpiRow("Top3 labeled", "labeled selected", s.selected_labeled)}
-              ${kpiRow("Important", "keep / important", s.top3_important)}
-              ${kpiRow("Not important", "noise", s.top3_not_important)}
-              ${kpiRow("Unsure", "excluded", s.top3_unsure)}
-              ${kpiRow("Near-miss labeled", "labeled near-miss", s.near_miss_labeled)}
-              ${kpiRow("Near-miss important", "missed Top3", s.near_miss_important)}
-              ${kpiRow(
-                "Near-miss not important",
-                "correctly excluded",
-                s.near_miss_not_important
-              )}
+              ${kpiRow("Importance Labeled", "", kpiNum(s.selected_labeled), {
+                level: "parent",
+              })}
+              ${kpiRow("Important", "", kpiNum(s.top3_important), {
+                level: "child",
+              })}
+              ${kpiRow("Not important", "", kpiNum(s.top3_not_important), {
+                level: "child",
+              })}
+              ${kpiRow("Unsure", "", kpiNum(s.top3_unsure), {
+                level: "child",
+              })}
+              ${kpiRow("Near-miss Labeled", "", kpiNum(s.near_miss_labeled), {
+                level: "parent",
+              })}
+              ${kpiRow("Important", "", kpiNum(s.near_miss_important), {
+                level: "child",
+              })}
+              ${kpiRow("Not important", "", kpiNum(s.near_miss_not_important), {
+                level: "child",
+              })}
+              ${kpiRow("Unsure", "", kpiNum(s.near_miss_unsure), {
+                level: "child",
+              })}
             </ul>
           </section>
-          ${renderThresholdKpiCard(data.kpi.selection_threshold)}
+          ${renderThresholdKpiCard(t)}
+        </div>
+        <div class="kpi-desc">
+          <button type="button" class="kpi-desc-toggle" aria-expanded="false" id="kpiDescToggle">KPI Description</button>
+          <div class="kpi-desc-panel" id="kpiDescPanel" hidden></div>
         </div>`;
+      bindKpiDescription();
     } catch (err) {
       kpiBox.className = "kpi-page";
       kpiBox.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
     }
   }
 
+  async function bindKpiDescription() {
+    const toggle = document.getElementById("kpiDescToggle");
+    const panel = document.getElementById("kpiDescPanel");
+    if (!toggle || !panel) return;
+
+    let loaded = false;
+    toggle.addEventListener("click", async () => {
+      const open = toggle.getAttribute("aria-expanded") === "true";
+      if (open) {
+        toggle.setAttribute("aria-expanded", "false");
+        panel.hidden = true;
+        return;
+      }
+      toggle.setAttribute("aria-expanded", "true");
+      panel.hidden = false;
+      if (loaded) return;
+      try {
+        const res = await fetch("/static/kpi_descriptions.json");
+        if (!res.ok) throw new Error(res.statusText);
+        const data = await res.json();
+        const rows = (data.metrics || [])
+          .map(
+            (m) => `<tr>
+            <td>${esc(m.name || "")}</td>
+            <td>${esc(m.formula || "")}</td>
+            <td>${esc(m.description || "")}</td>
+          </tr>`
+          )
+          .join("");
+        panel.innerHTML = `<table class="kpi-desc-table">
+          <thead><tr><th>지표명</th><th>산식</th><th>설명</th></tr></thead>
+          <tbody>${rows || `<tr><td colspan="3">설명이 없습니다</td></tr>`}</tbody>
+        </table>`;
+        loaded = true;
+      } catch (err) {
+        panel.innerHTML = `<p class="kpi-desc-error">설명을 불러오지 못했습니다: ${esc(
+          err.message
+        )}</p>`;
+      }
+    });
+  }
+
   function renderThresholdKpiCard(t) {
     if (!t) {
-      return `<section class="kpi-card kpi-card--wide">
-        <header><h2>Selection Threshold Building</h2>
-        <p>No threshold data</p></header>
+      return `<section class="kpi-card kpi-card--wide kpi-suitability">
+        <header>
+          <h2>Selection - Suitability</h2>
+          <p>AI와 사람의 카테고리 적합성 판정 및 threshold 적용 결과</p>
+        </header>
+        <p class="kpi-suit-empty">-</p>
       </section>`;
     }
-    const bands = t.top3_important_by_ai_suitability || {};
+
     const agree = t.ai_human_suitability_agreement || {};
+    const coverage = t.human_suitability_coverage || {};
+    const matrix = t.ai_human_suitability_matrix || {};
     const dist = t.suitability_distribution || {};
+    const bands = t.top3_important_by_ai_suitability || {};
     const th = t.thresholds || {};
     const highOnly = th.high_only || {};
     const highMed = th.high_or_medium || {};
 
-    function bandRow(name) {
-      const b = bands[name] || {};
-      return kpiRow(
-        `${name} → important`,
-        `n_decided=${dash(b.n_decided)} / band=${dash(b.n_band)}`,
-        fmtPct(b.important_rate)
-      );
+    const highRate = top3HighRate(bands);
+    const highTone = pctTone(highRate, { goodHigh: true });
+    const agreeVal =
+      agree.n > 0 && agree.rate != null && Number(agree.rate) !== 0
+        ? `${fmtPct(agree.rate)} · n=${agree.n}`
+        : "-";
+    const agreeTone = pctTone(agree.rate, { goodHigh: true });
+
+    const labeledCount = kpiCount(coverage.labeled);
+    const distCount = (k) => kpiCount(dist[k]);
+
+    function matrixBlock() {
+      const keys = ["high", "medium", "low"];
+      const rowLabel = { high: "AI_High", medium: "AI_Medium", low: "AI_Low" };
+      const rows = keys
+        .map((ai) => {
+          const cells = keys
+            .map((h) => {
+              const n = (matrix[ai] || {})[h];
+              return `<td>${esc(kpiNum(n))}</td>`;
+            })
+            .join("");
+          return `<tr><th scope="row">${rowLabel[ai]}</th>${cells}</tr>`;
+        })
+        .join("");
+      return `<table class="kpi-agree-table">
+        <thead>
+          <tr>
+            <th scope="col"></th>
+            <th scope="col">Human_High</th>
+            <th scope="col">Human_Medium</th>
+            <th scope="col">Human_Low</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
     }
 
-    const note = t.available
-      ? `Full candidates from 08_bonus_scored (n=${dash(t.active_articles)})`
-      : t.note || "08_bonus_scored.json missing";
+    function catCount(rate, categories) {
+      if (rate == null || categories == null || categories <= 0) return "-";
+      return kpiNum(Math.round(rate * categories));
+    }
 
-    return `<section class="kpi-card kpi-card--wide">
+    function avgPassed(v) {
+      if (v == null || Number(v) === 0) return "-";
+      return typeof v === "number" ? v.toFixed(1) : String(v);
+    }
+
+    function thresholdCard(title, metrics) {
+      if (!t.available) {
+        return `<article class="kpi-threshold-card">
+          <h4>${esc(title)}</h4>
+          <ul class="kpi-rows">
+            ${kpiRow("Average Passed Articles", "", "-")}
+            ${kpiRow("Empty Category", "", "-")}
+            ${kpiRow("Less Than 3 Category", "", "-")}
+          </ul>
+        </article>`;
+      }
+      return `<article class="kpi-threshold-card">
+        <h4>${esc(title)}</h4>
+        <ul class="kpi-rows">
+          ${kpiRow("Average Passed Articles", "", avgPassed(metrics.strict_avg_return))}
+          ${kpiRow(
+            "Empty Category",
+            "",
+            catCount(metrics.strict_empty_category_rate, metrics.categories)
+          )}
+          ${kpiRow(
+            "Less Than 3 Category",
+            "",
+            catCount(metrics.strict_below_topn_rate, metrics.categories)
+          )}
+        </ul>
+      </article>`;
+    }
+
+    return `<section class="kpi-card kpi-card--wide kpi-suitability">
       <header>
-        <h2>Selection Threshold Building</h2>
-        <p>${esc(note)}</p>
+        <h2>Selection - Suitability</h2>
+        <p>AI와 사람의 카테고리 적합성 판정 및 threshold 적용 결과</p>
       </header>
-      <div class="kpi-hero kpi-hero--3">
+      <div class="kpi-hero">
         <div class="kpi-metric">
-          <span class="kpi-value">${fmtPct(agree.rate)}</span>
-          <span class="kpi-label">AI↔Human suitability</span>
+          <span class="kpi-value ${highTone}">${fmtPct(highRate)}</span>
+          <span class="kpi-label">Top3 high rate</span>
         </div>
         <div class="kpi-metric">
-          <span class="kpi-value">${esc(dash(highOnly.strict_avg_return))}</span>
-          <span class="kpi-label">high-only avg return</span>
-        </div>
-        <div class="kpi-metric">
-          <span class="kpi-value">${esc(dash(highMed.strict_avg_return))}</span>
-          <span class="kpi-label">high|medium avg return</span>
+          <span class="kpi-value ${agreeTone}">${esc(agreeVal)}</span>
+          <span class="kpi-label">AI-Human Agreement</span>
         </div>
       </div>
-      <ul class="kpi-rows">
-        ${bandRow("high")}
-        ${bandRow("medium")}
-        ${bandRow("low")}
-        ${kpiRow("Agreement n", "both labeled", `${dash(agree.matches)} / ${dash(agree.n)}`)}
-        ${kpiRow("Dist high/med/low/n.e.", "full candidates", `${dash(dist.high)}/${dash(dist.medium)}/${dash(dist.low)}/${dash(dist.not_evaluated)}`)}
-        ${kpiRow("high-only empty cat rate", "strict", fmtPct(highOnly.strict_empty_category_rate))}
-        ${kpiRow("high-only below-3 rate", "strict", fmtPct(highOnly.strict_below_topn_rate))}
-        ${kpiRow("high-only soft avg", "eligible+fallback", dash(highOnly.soft_avg_return))}
-        ${kpiRow("high-only new picks vs live", "soft − live Top3", dash(highOnly.new_picks_vs_live_top3))}
-        ${kpiRow("high-only strict precision", `n=${dash(highOnly.strict_precision_n)}`, fmtPct(highOnly.strict_precision))}
-        ${kpiRow("h|m empty cat rate", "strict", fmtPct(highMed.strict_empty_category_rate))}
-        ${kpiRow("h|m below-3 rate", "strict", fmtPct(highMed.strict_below_topn_rate))}
-        ${kpiRow("h|m soft avg", "eligible+fallback", dash(highMed.soft_avg_return))}
-        ${kpiRow("h|m new picks vs live", "soft − live Top3", dash(highMed.new_picks_vs_live_top3))}
-        ${kpiRow("h|m strict precision", `n=${dash(highMed.strict_precision_n)}`, fmtPct(highMed.strict_precision))}
-      </ul>
+      <div class="kpi-threshold-block">
+        <h3>AI Suitability Distribution</h3>
+        <p class="kpi-dist-note">AI-Human suitability 라벨링 결과입니다.</p>
+        <div class="kpi-dist-bar">
+          <span>Suitability Labeled ${esc(labeledCount)}</span>
+          <span>High ${esc(distCount("high"))}</span>
+          <span>Medium ${esc(distCount("medium"))}</span>
+          <span>Low ${esc(distCount("low"))}</span>
+        </div>
+        ${matrixBlock()}
+      </div>
+      <div class="kpi-threshold-block">
+        <h3>Suitability Threshold Simulation</h3>
+        <p class="kpi-threshold-note">실제 Top3에 적용되지 않으며, 향후 suitability threshold 적용 시 카테고리별 기사 확보 수준을 확인하는 가정 시뮬레이션입니다.</p>
+        <div class="kpi-threshold-compare">
+          ${thresholdCard("Passed - High Only", highOnly)}
+          ${thresholdCard("Passed - High & Medium", highMed)}
+        </div>
+      </div>
     </section>`;
   }
 

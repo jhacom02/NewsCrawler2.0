@@ -1,0 +1,114 @@
+{
+  "metrics": [
+    {
+      "name": "Precision",
+      "formula": "Duplicate / (Duplicate + Not duplicate)",
+      "description": "중복 제거에서 사람이 Duplicate로 판정한 비율. Unsure는 분모에서 제외합니다."
+    },
+    {
+      "name": "False positive rate",
+      "formula": "Not duplicate / (Duplicate + Not duplicate)",
+      "description": "중복으로 떨어뜨렸지만 사람이 Not duplicate로 본 비율(잘못된 drop)입니다."
+    },
+    {
+      "name": "Deduplication Labeled",
+      "formula": "count(human_label is set)",
+      "description": "Deduplication 리뷰에서 라벨이 달린 페어 수입니다."
+    },
+    {
+      "name": "Duplicate",
+      "formula": "count(label = duplicate)",
+      "description": "올바르게 중복으로 제외된 페어(TP) 수입니다."
+    },
+    {
+      "name": "Not duplicate",
+      "formula": "count(label = not_duplicate)",
+      "description": "잘못 제외된 페어(FP) 수입니다."
+    },
+    {
+      "name": "Unsure (Deduplication)",
+      "formula": "count(label = unsure)",
+      "description": "판정 보류. Precision·False positive rate 분모에서 제외합니다."
+    },
+    {
+      "name": "Top3 important rate",
+      "formula": "Top3 Important / (Top3 Important + Not important)",
+      "description": "Top3(selected) 중 사람이 Important로 본 비율입니다. Unsure는 분모에서 제외합니다."
+    },
+    {
+      "name": "Miss rate",
+      "formula": "Near-miss Important / (Near-miss Important + Not important)",
+      "description": "Near-miss 후보 중 Important 비율입니다. Top3가 중요 기사를 놓친 정도를 나타냅니다."
+    },
+    {
+      "name": "Importance Labeled",
+      "formula": "count(Top3 human_label is set)",
+      "description": "Top3(selected)에서 중요도 라벨이 달린 기사 수입니다."
+    },
+    {
+      "name": "Important / Not important / Unsure (Top3)",
+      "formula": "count by human_label on selected",
+      "description": "Top3 기사의 중요도 라벨 분포입니다."
+    },
+    {
+      "name": "Near-miss Labeled",
+      "formula": "count(near_miss human_label is set)",
+      "description": "Near-miss에서 중요도 라벨이 달린 기사 수입니다."
+    },
+    {
+      "name": "Important / Not important / Unsure (Near-miss)",
+      "formula": "count by human_label on near_miss",
+      "description": "Near-miss 기사의 중요도 라벨 분포입니다."
+    },
+    {
+      "name": "Top3 high rate",
+      "formula": "n_band(high) / sum(n_band over high|medium|low|not_evaluated)",
+      "description": "Top3(selected) 중 AI suitability가 high인 기사 비율입니다."
+    },
+    {
+      "name": "AI-Human Agreement",
+      "formula": "matches / n  (n = both AI and human suitability in {high,medium,low})",
+      "description": "selected+near_miss에서 AI·사람 suitability가 모두 있고 값이 같은 비율입니다. 표본이 매우 적으면 비율을 표시하지 않을 수 있습니다."
+    },
+    {
+      "name": "Suitability Labeled",
+      "formula": "count(human_suitability in {high,medium,low}) on selected+near_miss",
+      "description": "사람이 suitability 라벨을 입력한 review 기사 수입니다."
+    },
+    {
+      "name": "AI Suitability Distribution (High / Medium / Low)",
+      "formula": "count by AI suitability on active scored candidates (08_bonus_scored)",
+      "description": "전체 scored 후보의 AI suitability 분포입니다. 미평가는 이 바에 표시하지 않습니다."
+    },
+    {
+      "name": "AI×Human suitability matrix",
+      "formula": "count(ai_suit, human_suit) for both in {high,medium,low}",
+      "description": "selected+near_miss에서 AI·사람이 모두 판정한 교차표입니다."
+    },
+    {
+      "name": "Average Passed Articles",
+      "formula": "mean(min(3, eligible_count) per category)",
+      "description": "카테고리별로 threshold를 통과한 기사 수(최대 Top3)의 평균입니다. 라이브 Top3에는 미적용 시뮬레이션입니다."
+    },
+    {
+      "name": "Empty Category",
+      "formula": "count(categories with 0 eligible)",
+      "description": "threshold 통과 기사가 0개인 카테고리 개수입니다."
+    },
+    {
+      "name": "Less Than 3 Category",
+      "formula": "count(categories with eligible_count < 3)",
+      "description": "threshold만으로 Top3를 채우지 못하는 카테고리 개수입니다."
+    },
+    {
+      "name": "Passed - High Only",
+      "formula": "eligible = AI suitability == high",
+      "description": "high만 적합으로 인정할 때의 threshold 시뮬레이션입니다."
+    },
+    {
+      "name": "Passed - High & Medium",
+      "formula": "eligible = AI suitability in {high, medium}",
+      "description": "high 또는 medium을 적합으로 인정할 때의 threshold 시뮬레이션입니다."
+    }
+  ]
+}
