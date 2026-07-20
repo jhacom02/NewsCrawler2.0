@@ -22,6 +22,7 @@ class Article:
     body_tfidf_score: float | None = None
     duplicate_of: str | None = None
     ai_rank: int | None = None
+    suitability: str = "not_evaluated"
     base_score: int | None = None
     bonus_score: int | None = None
     final_score: int | None = None
@@ -56,6 +57,7 @@ class Article:
             body_tfidf_score=data.get("body_tfidf_score"),
             duplicate_of=data.get("duplicate_of"),
             ai_rank=data.get("ai_rank"),
+            suitability=str(data.get("suitability") or "not_evaluated"),
             base_score=data.get("base_score"),
             bonus_score=data.get("bonus_score"),
             final_score=data.get("final_score"),

@@ -27,8 +27,8 @@ from common.storage import (
     save_articles,
     save_json,
 )
-from maintenance.eval.dedupe_review import build_dedupe_review
-from maintenance.eval.selection_review import build_selection_review
+from admin.eval.dedupe_review import build_dedupe_review
+from admin.eval.selection_review import build_selection_review
 from steps.ai_client import AIBudgetTracker
 from steps.ai_sort import sort_articles_by_ai
 from steps.ai_summary import summarize_articles

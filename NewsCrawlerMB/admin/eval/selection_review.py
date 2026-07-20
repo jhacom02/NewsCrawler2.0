@@ -39,13 +39,15 @@ def _article_row(article: Article) -> dict[str, Any]:
         "press": article.press,
         "link": article.link,
         "date": article.date,
+        "base_score": article.base_score,
         "final_score": article.final_score,
         "bonus_score": article.bonus_score,
         "ai_rank": article.ai_rank,
+        "suitability": article.suitability or "not_evaluated",
         "search_order": article.search_order,
         "body_preview": _preview(article.body),
         "human_label": "",
-        "memo": "",
+        "human_suitability": "",
     }
 
 
@@ -77,7 +79,7 @@ def _merge_labels(
                     "human_label": normalize_selection_label(
                         str(row.get("human_label") or "")
                     ),
-                    "memo": str(row.get("memo") or ""),
+                    "human_suitability": str(row.get("human_suitability") or "").strip(),
                 }
     for cat in categories:
         name = str(cat.get("category") or "")
@@ -86,7 +88,7 @@ def _merge_labels(
                 saved = labels.get(_row_key(name, kind, str(row.get("article_id") or "")))
                 if saved:
                     row["human_label"] = saved["human_label"]
-                    row["memo"] = saved["memo"]
+                    row["human_suitability"] = saved["human_suitability"]
     return categories
 
 

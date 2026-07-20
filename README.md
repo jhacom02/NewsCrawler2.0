@@ -36,7 +36,7 @@ NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory
     │   ├── scoring.py
     │   ├── top_select.py
     │   └── telegram_format.py / telegram_send.py
-    ├── maintenance/
+    ├── admin/
     │   ├── admin/                 # 로컬 리뷰 UI (index.html, admin.js, admin.css)
     │   ├── eval/                  # dedupe_review / selection_review / sweep
     │   └── tests/
@@ -95,19 +95,35 @@ python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5�
 | 1 | `steps.search` | Naver 검색 + `pubDate` 수집 창 필터 (`Article.date` = 발행일시) |
 | 2 | `steps.hard_filter` | 허용 언론사, 노이즈 키워드, 빈 제목/링크 제거 |
 | 3 | `steps.title_dedupe` | 제목 SequenceMatcher + Jaccard → 클러스터 대표는 `priority` → 최신 `date` → `search_order` |
-| 4 | `steps.body_fetch` | trafilatura 원문 추출 |
+| 4 | `steps.body_fetch` | 원문 추출. 일반은 requests+trafilatura. `chosun.com` / `biz.chosun.com` / `biz.sbs.co.kr`는 별도 경로 |
 | 5 | `steps.body_dedupe` | SHA256 exact → TF-IDF (+ shadow / `dedupe_review.json`). 대표는 title과 동일 picker |
 | — | `steps.excel_export` | 생존 기사 카테고리별 Excel (`OUTPUT_DIR`, 예: `output_excel/`) |
-| 6 | `steps.ai_sort` | 카테고리별 AI 정렬 |
-| 7–8 | `steps.scoring` | base_score → priority_press bonus |
-| 9 | `steps.top_select` | 카테고리 Top N → `selection_review.json` |
+| 6 | `steps.ai_sort` | 카테고리별 AI 정렬 + `suitability`(카테고리 적합성) |
+| 7–8 | `steps.scoring` | base_score → priority_press bonus (**suitability 미반영**) |
+| 9 | `steps.top_select` | 카테고리 Top N → `selection_review.json` (**suitability 미반영**) |
 | 10 | `steps.ai_summary` | AI 요약 |
 | 11 | `steps.telegram_*` | 텔레그램 페이로드·전송 |
+
+### Step 4. 본문 수집 (`body_fetch`)
+
+기본 흐름: `requests.get` → HTML 검증 → `trafilatura.extract` → 공백 정규화.  
+본문이 `MIN_BODY_LENGTH_FOR_DEDUPE` 미만이면 `low quality`, 실패 시 `failed: {원인}` (단순 `failed`만 쓰지 않음).
+
+**특수 도메인** (`chosun.com`, `biz.chosun.com`, `biz.sbs.co.kr`만; `it.chosun.com` 등 다른 서브도메인은 일반 경로):
+
+| 대상 | 이유 | 수집·추출 |
+|------|------|-----------|
+| 조선일보 · 조선비즈 | HTML은 오지만 본문이 Arc Fusion JS(`Fusion.globalContent`)에만 있음 | 브라우저형 UA·Referer·세션·재시도로 HTML 수집 → trafilatura 실패 시 Fusion `content_elements` fallback |
+| SBS Biz | SPA 셸만 내려와 본문 없음 | 동일 헤더로 요청 후 `/amp/article/{id}` AMP 페이지 fallback → trafilatura |
+
+실패 원인 예: `접근 차단(403)`, `빈 응답`, `보안 확인 페이지`, `요청 시간 초과`, `본문 추출 실패`, `본문 추출 실패(Fusion)`.  
+`body_dedupe` / AI 요약은 `failed` 및 `failed:` 접두를 동일하게 무효 본문으로 처리한다.
 
 ### 설계 원칙
 
 - **AI 호출은 Step 6, 10에서만** 발생합니다.
-- AI 정렬: 카테고리당 최대 1회 batch 호출 (기사 1건이면 AI 미호출, rank=1)
+- AI 정렬: 카테고리당 최대 1회 batch 호출 (기사 1건이면 AI 미호출, `ai_rank=1`, `suitability=not_evaluated`)
+- AI 정렬 입력: 제목 + 검색 쿼리 + 본문 preview(최대 400자, 한도 초과 시 preview만 균등 축소; article_id 누락 없음)
 - AI 요약: Top3 선정 후 최대 21건만, 기사당 1회 논리 호출 (`OPENAI_MAX_RETRIES` 내 429/5xx 백오프 재시도)
 - OpenAI 요청 pacing: `OPENAI_MIN_INTERVAL_SEC` 간격 + `Retry-After`/exponential backoff. `insufficient_quota`는 재시도하지 않음
 - 일일 AI 예산(최소 안전장치): `MAX_DAILY_AI_CALLS`(논리 요청 성공·최종 실패 1회당 1), `MAX_DAILY_AI_TOTAL_TOKENS`(성공 응답의 실제 usage만 합산). 중간 429 재시도는 CALLS에 미차감
@@ -170,6 +186,7 @@ ai_usage.json
   "body_seq_score": null,
   "body_jacc_score": null,
   "ai_rank": null,
+  "suitability": "not_evaluated",
   "base_score": null,
   "bonus_score": null,
   "final_score": null,
@@ -194,12 +211,34 @@ ai_usage.json
 
 - **Step 5** (body dedupe 직후): `dedupe_review.json` 재생성
 - **Step 9** (Top N 선별 직후): `selection_review.json` 재생성
-- 파이프라인이 같은 날짜 폴더(`output_json/YYYY-MM-DD/` 등 `RESULTS_DIR`)에 이미 review JSON이 있으면, **pair·기사 키가 같을 때 `human_label` / `memo`만 이어 붙입니다.** 나머지 필드(제목, score, 대표 기사 등)는 최신 실행 결과로 덮어씁니다.
+- 파이프라인이 같은 날짜 폴더(`output_json/YYYY-MM-DD/` 등 `RESULTS_DIR`)에 이미 review JSON이 있으면, **pair·기사 키가 같을 때 `human_label` / `human_suitability`(Selection) 또는 `memo`(Duplicate)만 이어 붙입니다.** 나머지 필드(제목, score, AI `suitability` 등)는 최신 실행 결과로 덮어씁니다.
 - Admin UI는 디스크의 JSON을 읽습니다. **브라우저를 새로고침하거나 날짜를 다시 선택**해야 화면에 반영됩니다. Admin 서버를 켠 채로 파이프라인을 돌려도 자동 polling은 없습니다.
+
+### Suitability 운영 원칙
+
+**현재 운영**
+
+- Top3는 기존처럼 `final_score` 기준으로 **무조건 반환**한다.
+- AI `suitability`는 **카테고리 적합성만** 나타낸다 (high/medium/low). FICC 중요도는 `rank`/`base_score`에 반영한다.
+- `low`도 당장 제외하지 않으며, scoring·Top3 선정에 suitability를 쓰지 않는다.
+- 사람 판정: Selection에서 importance(`human_label`)와 `human_suitability`를 분리 기록한다. `human_suitability`도 적합성만 본다.
+- 기사 1건·AI 실패·파싱 누락 시 `suitability=not_evaluated`.
+
+**데이터 축적 후**
+
+- Top3의 AI suitability band별 `important` 비율, AI↔human suitability 일치도를 본다.
+- threshold별 평균 반환 수·빈 카테고리 비율은 **`08_bonus_scored.json` 전체 후보**로 사후 시뮬한다 (review의 Top3+near-miss만 쓰면 왜곡됨).
+- 충분한 표본과 일관된 성능이 확인된 뒤에만 soft threshold를 검토한다.
+
+**향후 soft threshold 예시 (미적용)**
+
+- 적합 기사 3개 이상: 적합 기사 중 Top3
+- 적합 기사 1–2개: 적합 우선 후 기존 순위로 fallback
+- 적합 기사 0개: 기존 상대 순위 Top3 + 내부 저품질 기록
 
 ### 관리자 페이지 활용 매뉴얼
 
-로컬 HTML UI(`maintenance/admin/`)로 `dedupe_review.json` / `selection_review.json`을 비교·라벨·저장합니다.  
+로컬 HTML UI(`admin/admin/`)로 `dedupe_review.json` / `selection_review.json`을 비교·라벨·저장합니다.  
 **실서비스(텔레그램)를 바꾸지 않습니다.** 사람이 표본을 보고 threshold·prompts·config를 고치기 위한 QA 도구입니다.
 
 - 외부 공개·인증 없음 — `RESULTS_DIR`(예: `output_json/`)만 읽기·쓰기
@@ -208,16 +247,16 @@ ai_usage.json
 
 #### 1. 실행 · 종료
 
-Admin 정적 파일은 `maintenance/admin/`에 있습니다 (`index.html`, `admin.js`, `admin.css`).  
+Admin 정적 파일은 `admin/admin/`에 있습니다 (`index.html`, `admin.js`, `admin.css`).  
 브라우저 URL `/static/...`은 이 폴더를 가리킵니다.
 
 ```bash
 cd NewsCrawlerMB\NewsCrawlerMB
-python -m maintenance.admin
+python -m admin.admin
 ```
 
 브라우저: **http://127.0.0.1:8787**  
-포트 변경: `python -m maintenance.admin --port 8790`  
+포트 변경: `python -m admin.admin --port 8790`  
 종료: 터미널 `Ctrl+C`
 
 전제: 해당 일자에 파이프라인이 한 번 이상 돌아 `output_json/YYYY-MM-DD/dedupe_review.json`, `selection_review.json`이 있어야 합니다.
@@ -228,9 +267,9 @@ python -m maintenance.admin
 |------|------|
 | 날짜 | `RESULTS_DIR` 하위 폴더 목록 (최신순). 바꾸면 해당 일 JSON 재로드 |
 | **Duplicate** | 본문 중복 제거 pair 검수 |
-| **Selection** | 카테고리별 Top3 + near-miss 검수 (카테고리 헤더 ▾로 접기/펼치기) |
-| **KPI Summary** | 저장된 라벨 기준 KPI |
-| **Save** | 활성 탭(Duplicate/Selection) 라벨·memo를 JSON에 저장 |
+| **Selection** | 카테고리별 Top3 + near-miss 검수 (importance + human suitability) |
+| **KPI Summary** | 저장된 라벨 KPI + Selection Threshold Building |
+| **Save** | 활성 탭 라벨을 JSON에 저장 |
 
 라벨을 눌러도 디스크에 바로 쓰이지 않습니다. 헤더 **Save**(또는 `Ctrl+Enter`)로 저장해야 JSON에 반영됩니다.  
 저장 후 **KPI Summary**를 다시 열면 KPI가 갱신됩니다.
@@ -242,16 +281,17 @@ python -m maintenance.admin
 - `Review status` 내부 key는 `labels` (저장값: `duplicate` / `not_labeled` 등). UI만 Review status
 - 상태줄 예: `34 / 97 reviewed · 11 showing · 3 unsaved` (필터·미저장 시에만 showing / unsaved)
 
-**키보드** (memo·select 포커스가 아닐 때)
+**키보드** (select 포커스가 아닐 때)
 
 | 키 | 동작 |
 |----|------|
-| `T` / `F` / `U` | 포커스 카드 판정 (탭별 저장값은 아래 표) |
+| `T` / `F` / `U` | Duplicate: 중복 판정 / Selection: importance 판정 후 suitability 단계로 |
+| `H` / `M` / `L` | Selection만: human suitability (high/medium/low) |
 | `Enter` | 다음 보이는 카드로 이동 |
 | `Ctrl+Enter` | Save 후 다음 카드로 이동 |
 | `Esc` | 열린 필터 popover 닫기 |
 
-카드(섹션)를 클릭하면 연한 초록 테두리로 포커스가 표시됩니다.
+카드(섹션)를 클릭하면 연한 초록 테두리로 포커스가 표시됩니다. Selection은 importance → suitability 순으로 판정합니다. Review status의 `not_labeled`는 importance **또는** suitability 중 하나라도 비어 있으면 해당합니다.
 
 #### 3. 세션 진행 순서 (권장 15–30분)
 
@@ -309,6 +349,11 @@ memo는 보조(한 줄). 거의 안 써도 됩니다.
 | Important (`T`) | `important` | Top3가 맞음 | Top3에 올렸어야 함 |
 | Not important (`F`) | `not_important` | Top3 노이즈 | 제외해도 됨 |
 | Unsure (`U`) | `unsure` | 보류 | 보류 |
+| High (`H`) | `human_suitability=high` | 카테고리 중심 주제 일치 | 동일 |
+| Medium (`M`) | `human_suitability=medium` | 관련·간접 | 동일 |
+| Low (`L`) | `human_suitability=low` | 중심 주제 불일치 | 동일 |
+
+카드 메타에 AI `suitability`와 `base_score`/`bonus_score`/`final_score`가 표시됩니다. Selection memo는 사용하지 않습니다.
 
 *(구 `must_read`/`ok`/`missed` → `important`, `skip` → `not_important`로 로드 시 합쳐집니다.)*
 
@@ -320,6 +365,7 @@ memo는 보조(한 줄). 거의 안 써도 됩니다.
 | FP (Not duplicate) | 잘못된 삭제 | 최소화 |
 | Top3 important rate | Important / (Important + Not important) | 높게 유지 |
 | Miss rate | near-miss 중 Important 비율 | 줄이기 |
+| Selection Threshold Building | AI band별 important 비율, AI↔human 일치, `08_bonus_scored` 기준 threshold 반환 수 | 표본 쌓인 뒤 soft threshold 검토 |
 
 라벨이 거의 없으면 KPI는 `-`에 가깝습니다. **며칠치·수십 건** 쌓인 뒤 추세를 보는 편이 안전합니다.  
 한 숫자만으로 threshold를 급격히 바꾸지 마세요.
@@ -329,7 +375,7 @@ memo는 보조(한 줄). 거의 안 써도 됩니다.
 | Admin에서 본 패턴 | 손댈 곳 | 확인 방법 |
 |------------------|---------|-----------|
 | `not_duplicate` 반복 (FP) | `.env` `BODY_TFIDF_COSINE_THRESHOLD` **상향** (예 0.88→0.90) | 다음날 live_drop 줄고 FP 감소하는지 |
-| `shadow_only`가 진짜 `duplicate` 많음 | live threshold **하향** 검토 | `python -m maintenance.eval.sweep`으로 drop 건수 비교 |
+| `shadow_only`가 진짜 `duplicate` 많음 | live threshold **하향** 검토 | `python -m admin.eval.sweep`으로 drop 건수 비교 |
 | Top3 `not_important` 많음 | `steps/ai_prompts.py` 정렬 기준, `priority_press.json` | 선별 탭 noise 감소 |
 | 우선 언론사가 Top3에 잘 안 오름 | `.env` `PRIORITY_PRESS_BONUS_WEIGHT` 상향 (기본 3) | Infomax 등 final 상승 |
 | near-miss `important` 많음 | `query.json`, 가점·프롬프트 | 누락 감소·Top3 교체 여부 |
@@ -338,7 +384,7 @@ memo는 보조(한 줄). 거의 안 써도 됩니다.
 **Threshold sweep (필요할 때만)**
 
 ```bash
-python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
+python -m admin.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 # 결과: output_json/<date>/dedupe_sweep.json  (RESULTS_DIR)
 ```
 
@@ -352,7 +398,7 @@ python -m maintenance.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 주 1회: 패턴 1건 → .env 또는 prompts/config 수정 → 다음 며칠 관찰
 ```
 
-같은 날짜 JSON을 파이프라인이 다시 만들어도, 이미 저장한 `human_label`/`memo`는 pair·기사 키로 **유지**됩니다.  
+같은 날짜 JSON을 파이프라인이 다시 만들어도, 이미 저장한 `human_label`/`human_suitability`/`memo`는 pair·기사 키로 **유지**됩니다.  
 날짜를 바꿔 가며 보면서, 과거 날짜 라벨은 그대로 두는 것이 일반적입니다.
 
 #### 9. 자주 하는 실수
@@ -425,11 +471,12 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 - **base_score**: 카테고리 내 AI 순위를 `round(100 × (N−idx) / N)`으로 **1~100** 정규화. 기사 수 N과 무관.
 - **bonus_score**: `priority_press` × weight (저장·Admin에 보이는 값).
 - **final_score**: base + bonus. 정렬은 `(-final, -bonus, ai_rank, search_order)`.
+- **suitability는 scoring/Top3에 사용하지 않음** (관측·Admin 축적용).
 - 정수 퍼센타일로 **base/final이 같아도** 순서는 `ai_rank`→`search_order`로 결정적 (랜덤 아님).
 
 ### `steps/ai_prompts.py` — AI 프롬프트
 
-FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다. AI 정렬은 요청 카테고리 문자열을 그대로 쓰는 **단일 rankings 블록**만 허용하며, 임의 하위 분류는 금지합니다.
+FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다. AI 정렬은 요청 카테고리 문자열을 그대로 쓰는 **단일 rankings 블록**만 허용하며, 임의 하위 분류는 금지합니다. 각 item은 `article_id`, `rank`, `suitability`(카테고리 적합성만)를 반환합니다.
 
 ---
 
@@ -451,10 +498,12 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 앱 루트(`NewsCrawlerMB\NewsCrawlerMB`)에서:
 
 ```bash
-python -m pytest maintenance/tests/test_formatter.py -q   # 메시지 포맷 확인
-python -m pytest maintenance/tests/test_scoring.py -q     # 퍼센타일 base · priority weight
+python -m pytest admin/tests/test_formatter.py -q   # 메시지 포맷 확인
+python -m pytest admin/tests/test_scoring.py -q     # 퍼센타일 base · priority weight
+python -m pytest admin/tests/test_ai_sort.py -q     # suitability · preview budget
+python -m pytest admin/tests/test_selection_suitability.py -q
 python main.py --dry-run                                  # 전체 파이프라인 (전송 없음)
-python -m pytest maintenance/tests/test_telegram.py -q    # 텔레그램 1통 테스트
+python -m pytest admin/tests/test_telegram.py -q    # 텔레그램 1통 테스트
 ```
 
 ---
@@ -472,5 +521,6 @@ python -m pytest maintenance/tests/test_telegram.py -q    # 텔레그램 1통 �
 | 텔레그램 실패 | 로그 + `logs/telegram_failed_*.txt` |
 | AI 요약 fallback | 로그 (`AI summary fallback`) |
 | 검색 0건 | NAVER API 키, `query.json` 확인 |
+| 조선/조선비즈/SBS Biz 본문 실패 | `04_*.json`의 `body`가 `failed: …`인지 확인. Fusion/AMP fallback은 `steps/body_fetch.py` |
 
 참고: OpenAI API usage 확인 (https://platform.openai.com/settings/organization/usage)

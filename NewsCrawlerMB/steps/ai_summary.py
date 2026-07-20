@@ -36,7 +36,13 @@ def _summarize_one(
     tracker: AIBudgetTracker,
 ) -> list[str]:
     body = article.body or ""
-    if body in {"", "failed", "low quality"}:
+    no_body = (
+        not body
+        or body == "low quality"
+        or body == "failed"
+        or body.startswith("failed:")
+    )
+    if no_body:
         logger.info(
             f"  AI summary fallback: article_id={article.article_id}, "
             f"title={article.title[:40]}, fail_reason=no_body"
