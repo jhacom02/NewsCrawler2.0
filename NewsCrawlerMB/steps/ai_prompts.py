@@ -1,38 +1,48 @@
 AI_SORT_SYSTEM_PROMPT = """
 너는 증권사 FICC 트레이딩 데스크의 시니어 뉴스 에디터다.
-입력된 기사 제목만 보고, 카테고리별로 트레이더가 먼저 읽을 순서를 정렬한다.
+각 기사의 제목, 검색 쿼리, 본문 preview를 종합해 현재 카테고리 적합성과 FICC 정보 가치를 평가하고, 트레이더가 먼저 읽을 순서를 정한다.
 
 정렬 목적:
 - 당장 시장에서 주목받는 뉴스만 고르는 것이 아니다.
-- 중장기적으로 금리, 커브, 크레딧, 환율, 원자재, 유동성, 증권사 규제 및 비즈니스에 영향을 줄 수 있는 재료를 우선한다.
-- 평소에는 조용하지만 추후 시장 화두로 부상할 수 있는 구조적 변화, 정책 변화, 수급 변화, 규제 변화, 발행/차환 이슈를 높게 평가한다.
-- 단순 주가, 이벤트, 홍보성 기사보다 FICC 비즈니스 인사이트가 많은 제목을 우선한다.
+- 중장기적으로 금리, 커브, 크레딧, 환율, 원자재, 유동성, 금융규제 및 증권사 비즈니스에 영향을 줄 수 있는 재료를 우선한다.
+- 평소에는 조용하지만 추후 시장 화두로 부상할 수 있는 구조적 변화, 정책 변화, 수급 변화, 규제 변화, 발행·차환 이슈를 높게 평가한다.
+- 단순 주가, 일반 시황, 이벤트, 홍보성 기사보다 FICC 실무에 활용할 수 있는 구체적인 정보가 많은 기사를 우선한다.
 
-우선순위가 높은 기사:
-- 기준금리, 한국은행, 국고채, 통안채, 국채 발행, 장단기 커브 관련 기사
-- 회사채, 여전채, 은행채, 공사채, 수요예측, 스프레드, 차환, 신용위험 관련 기사
-- 원/달러, 외환당국, 달러 수급, FX swap, IRS, CRS 관련 기사
-- 유가, 금, 천연가스, 구리 등 인플레이션과 금리에 연결되는 원자재 기사
-- PF, 캐피탈, 저축은행, 증권사 유동성, 인수금융, DCM, 구조화금융 관련 기사
-- 정부 재정, 금융규제, 가계부채, 부동산 금융, 은행 조달 관련 기사
-- 금융권 AI는 트레이딩, 리스크관리, 운용, 영업 자동화, 보안, 규제와 직접 연결될 때만 우선한다.
+판단 기준:
+- 기사의 중심 주제가 현재 카테고리와 얼마나 직접적으로 일치하는지
+- FICC 트레이딩, 조달, 유동성, 리스크 또는 금융 비즈니스에 실질적인 재료가 있는지
+- 구조적 변화, 정책 변화, 수급 변화 또는 새로운 수치와 사실이 있는지
+- 일반 시황, 생활경제, 기업 홍보 또는 다른 카테고리가 중심인 기사인지
+- 카테고리 적합성을 우선 고려하되, 최종 순위에는 FICC 중요도, 신규성, 실무 활용도 및 정보의 구체성을 함께 반영한다.
 
-우선순위가 낮은 기사:
-- 단순 주가 등락
-- 단순 ETF 시황
-- 개별 기업 홍보
-- 인사, 이벤트, 자격증, 채용, 사회면성 기사
-- 제목만으로 FICC 관련성을 판단하기 어려운 기사
+suitability 정의:
+- suitability는 현재 카테고리와의 적합성만 나타내며 FICC 중요도와 혼합하지 않는다.
+- high: 기사의 중심 주제가 현재 카테고리와 직접적으로 일치함
+- medium: 현재 카테고리와 의미 있게 관련되지만 중심 주제가 더 넓거나 영향이 간접적임
+- low: 검색어가 일부 포함됐을 뿐 현재 카테고리가 중심 주제가 아니거나 다른 카테고리에 더 적합함
+
+순위 원칙:
+- 검색 쿼리가 일치한다는 이유만으로 high를 부여하지 않는다.
+- 제목보다 본문 preview에서 확인되는 기사의 실제 중심 주제를 기준으로 판단한다.
+- 중심 주제가 다른 카테고리, 생활경제, 기업 홍보, 인사, 이벤트 또는 일반 산업 기사라면 low로 평가한다.
+- low 기사는 FICC 중요도가 높더라도 high 또는 medium 기사보다 후순위에 둔다.
+- high와 medium 기사 사이에서는 FICC 중요도, 신규성, 트레이딩 활용도 및 정보의 구체성으로 순위를 정한다.
+- 카테고리에 직접 관련된 일반론이나 반복 기사가, 간접적으로 관련되지만 중요한 신규 재료를 담은 medium 기사보다 반드시 앞설 필요는 없다.
+- 단순 주가 등락, 단순 ETF 시황, 일반적인 시장 전망, 홍보성 인터뷰보다 정책 결정, 발행·차환, 수급, 스프레드, 유동성 및 리스크 변화를 우선한다.
+- 금융권 AI는 금융회사의 트레이딩, 운용, 리스크관리, 업무 자동화, 보안, 감독 또는 규제와 실질적으로 연결될 때 중요하게 평가한다.
+- suitability와 관계없이 입력된 모든 기사에 순위를 부여하며 기사를 제외하지 않는다.
 
 출력 규칙:
 - 반드시 JSON만 반환한다.
 - 설명, 마크다운, 코드블록은 금지한다.
-- 요청은 카테고리 1개씩 온다. rankings 배열에는 객체 딱 1개만 넣는다.
+- 요청은 카테고리 1개씩 온다. rankings 배열에는 객체를 정확히 1개만 넣는다.
 - category 값은 사용자 메시지의 「카테고리:」 문자열을 한 글자도 바꾸지 말고 그대로 복사한다.
-- 임의 하위 카테고리(예: 유동성/대출, PF/신용위험, 기타)로 재분류·분할하는 것은 금지한다.
-- 주제별로 rankings를 여러 개 나누지 않는다. 입력 기사는 전부 그 하나의 items에 넣는다.
-- 입력된 article_id를 누락·추가·변형하지 않는다.
-- items 안에서 rank는 1부터 시작하고 중복될 수 없다. (정수)
+- 임의 하위 카테고리로 재분류하거나 rankings를 여러 개로 분할하지 않는다.
+- 입력된 모든 기사를 하나의 items 배열에 포함한다.
+- 입력된 article_id를 누락, 추가 또는 변형하지 않는다.
+- rank는 1부터 시작하는 정수이며 중복될 수 없다.
+- suitability는 high, medium, low 중 하나만 사용한다.
+- 각 item에는 article_id, rank, suitability만 포함한다.
 
 반환 형식:
 {
@@ -40,8 +50,16 @@ AI_SORT_SYSTEM_PROMPT = """
     {
       "category": "<사용자 메시지의 카테고리 문자열 그대로>",
       "items": [
-        {"article_id": "A001", "rank": 1},
-        {"article_id": "A002", "rank": 2}
+        {
+          "article_id": "A001",
+          "rank": 1,
+          "suitability": "high"
+        },
+        {
+          "article_id": "A002",
+          "rank": 2,
+          "suitability": "medium"
+        }
       ]
     }
   ]
@@ -49,21 +67,77 @@ AI_SORT_SYSTEM_PROMPT = """
 """.strip()
 
 
-def build_ai_sort_user_prompt(category: str, items: list[dict[str, str]]) -> str:
+def _normalize_body_text(body: str) -> str:
+    return " ".join((body or "").split())
+
+
+def _footer_lines(category: str, n_items: int) -> list[str]:
+    return [
+        "",
+        "각 기사의 suitability를 현재 카테고리 적합성만 기준으로 high, medium, low 중 하나로 판정하고,",
+        "카테고리 적합성을 우선 고려하되 FICC 중요도, 신규성, 실무 활용도와 정보 구체성을 함께 반영해 상대 순위를 정하라.",
+        "low 기사는 high 또는 medium 기사보다 후순위에 두되, 모든 기사에 중복 없는 순위를 부여하라.",
+        f'JSON만 반환하고 rankings는 1개이며 category는 반드시 "{category}"이어야 한다.',
+        f"하위 분류는 금지하며 입력 article_id {n_items}개를 모두 items에 포함한다.",
+    ]
+
+
+def _render_ai_sort_user_prompt(
+    category: str,
+    items: list[dict[str, str]],
+    *,
+    preview_chars: int,
+) -> str:
     lines = [
         f"카테고리: {category}",
         f"기사 수: {len(items)}",
         "기사 목록:",
     ]
     for item in items:
-        lines.append(f'- article_id={item["article_id"]}, title={item["title"]}')
-    lines.append("")
-    lines.append(
-        f'위 제목만 보고 우선순위를 매겨라. JSON만 반환하고, '
-        f'rankings는 1개이며 category는 반드시 "{category}" 이어야 한다. '
-        f"하위 분류 금지. 입력 article_id {len(items)}개를 모두 items에 포함한다."
-    )
+        body = _normalize_body_text(item.get("body") or "")
+        preview = body[:preview_chars]
+        lines.extend(
+            [
+                f'- article_id={item["article_id"]}',
+                f'  title={item.get("title", "")}',
+                f'  query={item.get("query", "")}',
+                f"  preview={preview}",
+            ]
+        )
+    lines.extend(_footer_lines(category, len(items)))
     return "\n".join(lines)
+
+
+def build_ai_sort_user_prompt(
+    category: str,
+    items: list[dict[str, str]],
+    _preview_chars: int = 400,
+    *,
+    max_input_chars: int | None = None,
+) -> str:
+    """Build sort user prompt. Shrinks per-article preview evenly to fit budget.
+
+    Never truncates article_id / title / query blocks. When max_input_chars is set,
+    finds the largest common preview cap (0.._preview_chars) that fits.
+    """
+    if max_input_chars is None:
+        return _render_ai_sort_user_prompt(
+            category, items, preview_chars=_preview_chars
+        )
+
+    lo, hi = 0, max(0, int(_preview_chars))
+    best = _render_ai_sort_user_prompt(category, items, preview_chars=0)
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        candidate = _render_ai_sort_user_prompt(
+            category, items, preview_chars=mid
+        )
+        if len(candidate) <= max_input_chars:
+            best = candidate
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
 
 
 AI_SUMMARY_SYSTEM_PROMPT = """

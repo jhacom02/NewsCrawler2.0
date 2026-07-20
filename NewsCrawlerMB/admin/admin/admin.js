@@ -46,12 +46,20 @@
     { value: "not_important", label: "Not important", key: "F", role: "negative" },
     { value: "unsure", label: "Unsure", key: "U", role: "neutral" },
   ];
+  const JUDGE_SUITABILITY = [
+    { value: "high", label: "High", key: "H", role: "suit-high" },
+    { value: "medium", label: "Medium", key: "M", role: "suit-medium" },
+    { value: "low", label: "Low", key: "L", role: "suit-low" },
+  ];
 
   const DEDUPE_LABELS = ["duplicate", "not_duplicate", "unsure", "not_labeled"];
   const SELECTION_LABELS = [
     "important",
     "not_important",
     "unsure",
+    "high",
+    "medium",
+    "low",
     "not_labeled",
   ];
 
@@ -62,6 +70,9 @@
     unsure: "Unsure",
     important: "Important",
     not_important: "Not important",
+    high: "High",
+    medium: "Medium",
+    low: "Low",
     live_drop: "live_drop",
     shadow_only: "shadow_only",
     selected: "selected",
@@ -199,6 +210,22 @@
     return (raw || "").trim() || "not_labeled";
   }
 
+  function isSelectionFullyReviewed(row) {
+    const importance = normalizeSelectionLabel(row.human_label);
+    const suit = (row.human_suitability || "").trim();
+    return Boolean(importance) && Boolean(suit);
+  }
+
+  function selectionFilterTags(row) {
+    const importance = normalizeSelectionLabel(row.human_label);
+    const suit = (row.human_suitability || "").trim();
+    const tags = [];
+    if (importance) tags.push(importance);
+    if (suit) tags.push(suit);
+    if (!importance || !suit) tags.push("not_labeled");
+    return tags;
+  }
+
   function isReviewedLabel(label, kind) {
     const v = effectiveLabel(label, kind);
     if (kind === "dedupe") {
@@ -232,10 +259,19 @@
 
   function selectionRowMatches(catName, sourceLabel, row) {
     const f = state.filters.selection;
-    const label = effectiveLabel(row.human_label, "selection");
     if (f.categories.size && !f.categories.has(catName)) return false;
     if (f.sources.size && !f.sources.has(sourceLabel)) return false;
-    if (f.labels.size && !f.labels.has(label)) return false;
+    if (f.labels.size) {
+      const tags = selectionFilterTags(row);
+      let hit = false;
+      for (const lab of f.labels) {
+        if (tags.includes(lab)) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) return false;
+    }
     return true;
   }
 
@@ -306,7 +342,6 @@
         ["near_miss", "near_miss"],
       ]) {
         for (const row of cat[kind] || []) {
-          const label = effectiveLabel(row.human_label, "selection");
           if (
             key !== "categories" &&
             f.categories.size &&
@@ -317,12 +352,23 @@
           if (key !== "sources" && f.sources.size && !f.sources.has(sourceLabel)) {
             continue;
           }
-          if (key !== "labels" && f.labels.size && !f.labels.has(label)) {
-            continue;
+          if (key !== "labels" && f.labels.size) {
+            const tags = selectionFilterTags(row);
+            let hit = false;
+            for (const lab of f.labels) {
+              if (tags.includes(lab)) {
+                hit = true;
+                break;
+              }
+            }
+            if (!hit) continue;
           }
           if (key === "categories" && cat.category !== optionValue) continue;
           if (key === "sources" && sourceLabel !== optionValue) continue;
-          if (key === "labels" && label !== optionValue) continue;
+          if (key === "labels") {
+            const tags = selectionFilterTags(row);
+            if (!tags.includes(optionValue)) continue;
+          }
           n += 1;
         }
       }
@@ -454,10 +500,10 @@
     let reviewed = 0;
     for (const cat of cats) {
       for (const row of cat.selected || []) {
-        if (isReviewedLabel(row.human_label, "selection")) reviewed += 1;
+        if (isSelectionFullyReviewed(row)) reviewed += 1;
       }
       for (const row of cat.near_miss || []) {
-        if (isReviewedLabel(row.human_label, "selection")) reviewed += 1;
+        if (isSelectionFullyReviewed(row)) reviewed += 1;
       }
     }
     const total = totalArticles ?? countSelectionArticles(cats);
@@ -490,7 +536,28 @@
     if (!row) return;
     const cur = normalizeSelectionLabel(row.human_label);
     row.human_label = cur === next ? "" : next;
-    state.focusSelection = { cIdx, skind, rIdx };
+    state.focusSelection = {
+      cIdx,
+      skind,
+      rIdx,
+      phase: "suitability",
+    };
+    markSelectionDirty(cIdx, skind, rIdx);
+    renderSelection();
+  }
+
+  function applySelectionSuitability(cIdx, skind, rIdx, next) {
+    if (!state.selection || state.saving) return;
+    const row = state.selection.categories[cIdx]?.[skind]?.[rIdx];
+    if (!row) return;
+    const cur = (row.human_suitability || "").trim();
+    row.human_suitability = cur === next ? "" : next;
+    state.focusSelection = {
+      cIdx,
+      skind,
+      rIdx,
+      phase: "suitability",
+    };
     markSelectionDirty(cIdx, skind, rIdx);
     renderSelection();
   }
@@ -578,16 +645,44 @@
                 );
                 if (show) visibleArticles += 1;
                 const rank = rIdx + 1;
+                const fs = state.focusSelection;
                 const current = normalizeSelectionLabel(row.human_label);
-                const buttons = renderJudgeButtons(JUDGE_SELECTION, current, {
-                  "data-kind": "selection",
-                  "data-cidx": String(cIdx),
-                  "data-skind": kind,
-                  "data-ridx": String(rIdx),
-                });
+                const currentSuit = (row.human_suitability || "").trim();
+                const phase =
+                  fs &&
+                  fs.cIdx === cIdx &&
+                  fs.skind === kind &&
+                  fs.rIdx === rIdx
+                    ? fs.phase || "importance"
+                    : "";
+                const importanceActive =
+                  phase === "importance" ? "judge-row--active" : "";
+                const suitActive =
+                  phase === "suitability" ? "judge-row--active" : "";
+                const importanceButtons = renderJudgeButtons(
+                  JUDGE_SELECTION,
+                  current,
+                  {
+                    "data-kind": "selection",
+                    "data-field": "importance",
+                    "data-cidx": String(cIdx),
+                    "data-skind": kind,
+                    "data-ridx": String(rIdx),
+                  }
+                );
+                const suitButtons = renderJudgeButtons(
+                  JUDGE_SUITABILITY,
+                  currentSuit,
+                  {
+                    "data-kind": "selection",
+                    "data-field": "suitability",
+                    "data-cidx": String(cIdx),
+                    "data-skind": kind,
+                    "data-ridx": String(rIdx),
+                  }
+                );
                 const heading =
                   kind === "selected" ? `Top #${rank}` : `Near-miss #${rank}`;
-                const fs = state.focusSelection;
                 const focused =
                   fs &&
                   fs.cIdx === cIdx &&
@@ -602,16 +697,16 @@
                     <div class="pair-meta">
                       ${metaItem("source", sourceLabel)}
                       ${metaItem("ai_rank", row.ai_rank)}
-                      ${metaItem("final_score", row.final_score)}
+                      ${metaItem("base_score", row.base_score)}
                       ${metaItem("bonus_score", row.bonus_score)}
+                      ${metaItem("final_score", row.final_score)}
+                      ${metaItem("suitability", row.suitability || "not_evaluated")}
                     </div>
                     <div class="cols single">
                       ${sideHtml(row, heading, { emptyPreview: true })}
                     </div>
-                    <div class="actions judge-row">${buttons}</div>
-                    <textarea class="memo memo-quiet" rows="1" data-kind="selection" data-cidx="${cIdx}" data-skind="${kind}" data-ridx="${rIdx}" placeholder="memo">${esc(
-                      row.memo || ""
-                    )}</textarea>
+                    <div class="actions judge-row ${importanceActive}">${importanceButtons}</div>
+                    <div class="actions judge-row judge-row--suit ${suitActive}">${suitButtons}</div>
                   </article>`;
               })
               .join("");
@@ -749,11 +844,78 @@
               )}
             </ul>
           </section>
+          ${renderThresholdKpiCard(data.kpi.selection_threshold)}
         </div>`;
     } catch (err) {
       kpiBox.className = "kpi-page";
       kpiBox.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
     }
+  }
+
+  function renderThresholdKpiCard(t) {
+    if (!t) {
+      return `<section class="kpi-card kpi-card--wide">
+        <header><h2>Selection Threshold Building</h2>
+        <p>No threshold data</p></header>
+      </section>`;
+    }
+    const bands = t.top3_important_by_ai_suitability || {};
+    const agree = t.ai_human_suitability_agreement || {};
+    const dist = t.suitability_distribution || {};
+    const th = t.thresholds || {};
+    const highOnly = th.high_only || {};
+    const highMed = th.high_or_medium || {};
+
+    function bandRow(name) {
+      const b = bands[name] || {};
+      return kpiRow(
+        `${name} → important`,
+        `n_decided=${dash(b.n_decided)} / band=${dash(b.n_band)}`,
+        fmtPct(b.important_rate)
+      );
+    }
+
+    const note = t.available
+      ? `Full candidates from 08_bonus_scored (n=${dash(t.active_articles)})`
+      : t.note || "08_bonus_scored.json missing";
+
+    return `<section class="kpi-card kpi-card--wide">
+      <header>
+        <h2>Selection Threshold Building</h2>
+        <p>${esc(note)}</p>
+      </header>
+      <div class="kpi-hero kpi-hero--3">
+        <div class="kpi-metric">
+          <span class="kpi-value">${fmtPct(agree.rate)}</span>
+          <span class="kpi-label">AI↔Human suitability</span>
+        </div>
+        <div class="kpi-metric">
+          <span class="kpi-value">${esc(dash(highOnly.strict_avg_return))}</span>
+          <span class="kpi-label">high-only avg return</span>
+        </div>
+        <div class="kpi-metric">
+          <span class="kpi-value">${esc(dash(highMed.strict_avg_return))}</span>
+          <span class="kpi-label">high|medium avg return</span>
+        </div>
+      </div>
+      <ul class="kpi-rows">
+        ${bandRow("high")}
+        ${bandRow("medium")}
+        ${bandRow("low")}
+        ${kpiRow("Agreement n", "both labeled", `${dash(agree.matches)} / ${dash(agree.n)}`)}
+        ${kpiRow("Dist high/med/low/n.e.", "full candidates", `${dash(dist.high)}/${dash(dist.medium)}/${dash(dist.low)}/${dash(dist.not_evaluated)}`)}
+        ${kpiRow("high-only empty cat rate", "strict", fmtPct(highOnly.strict_empty_category_rate))}
+        ${kpiRow("high-only below-3 rate", "strict", fmtPct(highOnly.strict_below_topn_rate))}
+        ${kpiRow("high-only soft avg", "eligible+fallback", dash(highOnly.soft_avg_return))}
+        ${kpiRow("high-only new picks vs live", "soft − live Top3", dash(highOnly.new_picks_vs_live_top3))}
+        ${kpiRow("high-only strict precision", `n=${dash(highOnly.strict_precision_n)}`, fmtPct(highOnly.strict_precision))}
+        ${kpiRow("h|m empty cat rate", "strict", fmtPct(highMed.strict_empty_category_rate))}
+        ${kpiRow("h|m below-3 rate", "strict", fmtPct(highMed.strict_below_topn_rate))}
+        ${kpiRow("h|m soft avg", "eligible+fallback", dash(highMed.soft_avg_return))}
+        ${kpiRow("h|m new picks vs live", "soft − live Top3", dash(highMed.new_picks_vs_live_top3))}
+        ${kpiRow("h|m strict precision", `n=${dash(highMed.strict_precision_n)}`, fmtPct(highMed.strict_precision))}
+      </ul>
+    </section>`;
   }
 
   function resetFilters(scope) {
@@ -905,13 +1067,36 @@
 
   function paintSelectionFocus(fs, { scroll = true } = {}) {
     if (!fs) return;
-    state.focusSelection = fs;
+    const next = {
+      cIdx: fs.cIdx,
+      skind: fs.skind,
+      rIdx: fs.rIdx,
+      phase: fs.phase || "importance",
+    };
+    const prev = state.focusSelection;
+    const sameCard =
+      prev &&
+      prev.cIdx === next.cIdx &&
+      prev.skind === next.skind &&
+      prev.rIdx === next.rIdx;
+    const phaseChanged = !sameCard || (prev && prev.phase !== next.phase);
+    state.focusSelection = next;
+    if (phaseChanged && state.selection) {
+      renderSelection();
+      if (scroll) {
+        const el = selectionList?.querySelector(
+          `article.pair[data-cidx="${next.cIdx}"][data-skind="${next.skind}"][data-ridx="${next.rIdx}"]`
+        );
+        if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
     if (!selectionList) return;
     selectionList.querySelectorAll("article.pair.is-focused").forEach((el) => {
       el.classList.remove("is-focused");
     });
     const el = selectionList.querySelector(
-      `article.pair[data-cidx="${fs.cIdx}"][data-skind="${fs.skind}"][data-ridx="${fs.rIdx}"]`
+      `article.pair[data-cidx="${next.cIdx}"][data-skind="${next.skind}"][data-ridx="${next.rIdx}"]`
     );
     if (el) {
       el.classList.add("is-focused");
@@ -942,7 +1127,7 @@
       if (pos < 0) target = vis[0];
       else if (pos < vis.length - 1) target = vis[pos + 1];
       else target = vis[pos];
-      paintSelectionFocus(target);
+      paintSelectionFocus({ ...target, phase: "importance" });
     }
   }
 
@@ -1120,40 +1305,29 @@
           cIdx: Number(pair.dataset.cidx),
           skind: pair.dataset.skind,
           rIdx: Number(pair.dataset.ridx),
+          phase: "importance",
         },
         { scroll: false }
       );
     }
     const btn = e.target.closest("button.judge[data-kind='selection']");
     if (!btn || !state.selection || state.saving) return;
-    applySelectionLabel(
-      Number(btn.dataset.cidx),
-      btn.dataset.skind,
-      Number(btn.dataset.ridx),
-      btn.dataset.label
-    );
-  });
-
-  selectionList.addEventListener("input", (e) => {
-    const ta = e.target.closest("textarea.memo[data-kind='selection']");
-    if (!ta || !state.selection) return;
-    const cIdx = Number(ta.dataset.cidx);
-    const rIdx = Number(ta.dataset.ridx);
-    const kind = ta.dataset.skind;
-    state.selection.categories[cIdx][kind][rIdx].memo = ta.value;
-    markSelectionDirty(cIdx, kind, rIdx);
-    paintSelectionFocus({ cIdx, skind: kind, rIdx }, { scroll: false });
-    const cats = state.selection.categories || [];
-    let visible = 0;
-    for (const cat of cats) {
-      for (const row of cat.selected || []) {
-        if (selectionRowMatches(cat.category, "selected", row)) visible += 1;
-      }
-      for (const row of cat.near_miss || []) {
-        if (selectionRowMatches(cat.category, "near_miss", row)) visible += 1;
-      }
+    const field = btn.dataset.field || "importance";
+    if (field === "suitability") {
+      applySelectionSuitability(
+        Number(btn.dataset.cidx),
+        btn.dataset.skind,
+        Number(btn.dataset.ridx),
+        btn.dataset.label
+      );
+    } else {
+      applySelectionLabel(
+        Number(btn.dataset.cidx),
+        btn.dataset.skind,
+        Number(btn.dataset.ridx),
+        btn.dataset.label
+      );
     }
-    updateSelectionStatus(visible, countSelectionArticles(cats));
   });
 
   document.addEventListener("keydown", async (e) => {
@@ -1187,10 +1361,11 @@
     }
 
     const key = e.key.toLowerCase();
-    if (key !== "t" && key !== "f" && key !== "u") return;
+    if (!["t", "f", "u", "h", "m", "l"].includes(key)) return;
 
     const tab = activeTabName();
     if (tab === "dedupe") {
+      if (key !== "t" && key !== "f" && key !== "u") return;
       const map = { t: "duplicate", f: "not_duplicate", u: "unsure" };
       let idx = state.focusDedupeIdx;
       const item = state.dedupe?.items?.[idx];
@@ -1204,11 +1379,16 @@
     }
 
     if (tab === "selection") {
-      const map = { t: "important", f: "not_important", u: "unsure" };
       let focus = state.focusSelection;
       if (!focus) focus = firstVisibleSelectionFocus();
       if (!focus) return;
       e.preventDefault();
+      if (key === "h" || key === "m" || key === "l") {
+        const map = { h: "high", m: "medium", l: "low" };
+        applySelectionSuitability(focus.cIdx, focus.skind, focus.rIdx, map[key]);
+        return;
+      }
+      const map = { t: "important", f: "not_important", u: "unsure" };
       applySelectionLabel(focus.cIdx, focus.skind, focus.rIdx, map[key]);
     }
   });

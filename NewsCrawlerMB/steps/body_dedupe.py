@@ -78,18 +78,29 @@ def compute_body_hash(normalized_body: str) -> str:
     return hashlib.sha256(normalized_body.encode("utf-8")).hexdigest()
 
 
+def _is_failed_body(body: str) -> bool:
+    return body == "failed" or body.startswith("failed:")
+
+
 def _is_invalid_body(body: str | None) -> bool:
     if body is None:
         return True
-    if not str(body).strip():
+    text = str(body).strip()
+    if not text:
         return True
-    return body in {"failed", "low quality"}
+    if text == "low quality":
+        return True
+    return _is_failed_body(text)
 
 
 def _release_dropped_bodies(articles: list[Article]) -> None:
     for article in articles:
-        if article.drop and article.body not in {None, "failed", "low quality"}:
-            article.body = None
+        if not article.drop:
+            continue
+        body = article.body
+        if body is None or body == "low quality" or _is_failed_body(body):
+            continue
+        article.body = None
 
 
 def _feature_index(token: str, n_features: int) -> int:

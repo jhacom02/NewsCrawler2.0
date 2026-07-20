@@ -1,4 +1,4 @@
-from maintenance.admin import main
+from admin.eval.sweep import main
 
 if __name__ == "__main__":
     raise SystemExit(main())
