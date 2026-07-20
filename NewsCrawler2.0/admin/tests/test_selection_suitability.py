@@ -125,7 +125,56 @@ def test_threshold_uses_full_scored_not_just_review() -> None:
     assert high_only["strict_empty_category_rate"] == 0.0
 
 
+def test_suitability_coverage_and_matrix() -> None:
+    scored = [
+        _a("A1", final_score=130, ai_rank=1, suitability="high"),
+        _a("A2", final_score=120, ai_rank=2, suitability="medium"),
+        _a("A3", final_score=110, ai_rank=3, suitability="low"),
+        _a("A4", final_score=100, ai_rank=4, suitability="high"),
+        _a("A5", final_score=90, ai_rank=5, suitability="medium"),
+        _a("A6", final_score=80, ai_rank=6, suitability="low"),
+        _a("A7", final_score=70, ai_rank=7, suitability="high"),
+        _a("A8", final_score=60, ai_rank=8, suitability="medium"),
+        _a("A9", final_score=50, ai_rank=9, suitability="low"),
+    ]
+    selected = scored[:3]
+    review = build_selection_review(
+        date="2026-07-19",
+        scored_articles=scored,
+        selected_articles=selected,
+        category_order=["환율"],
+        top_n=3,
+    )
+    # near-miss capped at 6
+    assert len(review["categories"][0]["near_miss"]) == 6
+
+    cat = review["categories"][0]
+    cat["selected"][0]["human_suitability"] = "high"  # match
+    cat["selected"][1]["human_suitability"] = "high"  # AI medium ≠ human high
+    cat["selected"][2]["human_suitability"] = "low"  # match
+    cat["near_miss"][0]["human_suitability"] = "high"  # AI high match
+    # rest unlabeled
+
+    kpi = _kpi_from_reviews(None, review, scored=scored, live_top=selected)
+    th = kpi["selection_threshold"]
+    cov = th["human_suitability_coverage"]
+    assert cov["total"] == 9  # 3 selected + 6 near_miss
+    assert cov["labeled"] == 4
+
+    agree = th["ai_human_suitability_agreement"]
+    assert agree["n"] == 4
+    assert agree["matches"] == 3  # A1, A3, near_miss[0]
+    assert agree["rate"] is None  # n < _MIN_RATE_N (5)
+
+    mx = th["ai_human_suitability_matrix"]
+    assert mx["high"]["high"] == 2  # A1 + near_miss A4
+    assert mx["medium"]["high"] == 1  # A2
+    assert mx["low"]["low"] == 1  # A3
+    assert sum(mx[ai][h] for ai in mx for h in mx[ai]) == agree["n"]
+
+
 if __name__ == "__main__":
     test_merge_preserves_human_suitability()
     test_threshold_uses_full_scored_not_just_review()
+    test_suitability_coverage_and_matrix()
     print("test_selection_suitability: OK")

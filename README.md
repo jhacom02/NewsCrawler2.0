@@ -7,14 +7,14 @@
 ## 프로젝트 구조
 
 ```
-NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory)
+NewsCrawler2.0/                     # 레포 루트 (README / .gitignore / theory)
 ├── README.md
 ├── .gitignore
 ├── .cursorignore
 ├── .cursor/rules/                 # Cursor 프로젝트 규칙
 ├── deduplication_theory_v2.md     # 본문 중복 제거 이론 (참고)
 ├── deduplication_theory_v3.md
-└── NewsCrawlerMB/                 # 앱 루트 (실행 cwd)
+└── NewsCrawler2.0/                 # 앱 루트 (실행 cwd)
     ├── main.py                    # 전체 파이프라인 오케스트레이션
     ├── run_daily.bat
     ├── requirements.txt
@@ -37,7 +37,7 @@ NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory
     │   ├── top_select.py
     │   └── telegram_format.py / telegram_send.py
     ├── admin/
-    │   ├── admin/                 # 로컬 리뷰 UI (index.html, admin.js, admin.css)
+    │   ├── admin/                 # 로컬 리뷰 UI (index.html, admin.js, admin.css, kpi_descriptions.json)
     │   ├── eval/                  # dedupe_review / selection_review / sweep
     │   └── tests/
     ├── logs/                      # log_{search_date}.txt
@@ -55,7 +55,7 @@ NewsCrawlerMB/                     # 레포 루트 (README / .gitignore / theory
 ### 1. 의존성 설치
 
 ```bash
-cd NewsCrawlerMB\NewsCrawlerMB
+cd C:\mycode\NewsCrawler2.0\NewsCrawler2.0
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
@@ -226,8 +226,9 @@ ai_usage.json
 
 **데이터 축적 후**
 
-- Top3의 AI suitability band별 `important` 비율, AI↔human suitability 일치도를 본다.
-- threshold별 평균 반환 수·빈 카테고리 비율은 **`08_bonus_scored.json` 전체 후보**로 사후 시뮬한다 (review의 Top3+near-miss만 쓰면 왜곡됨).
+- **Selection - Importance**: Top3 important rate, Miss rate(near-miss Important 비율)로 선별 품질을 본다.
+- **Selection - Suitability**: Top3 high rate, AI·사람 suitability 일치율, 전체 후보 AI 분포를 본다.
+- threshold 시뮬(Passed High Only / High & Medium)의 평균 통과 수·Empty·Less-than-3 카테고리 수는 **`08_bonus_scored.json` 전체 후보**로 사후 계산한다 (review의 Top3+near-miss만 쓰면 왜곡됨).
 - 충분한 표본과 일관된 성능이 확인된 뒤에만 soft threshold를 검토한다.
 
 **향후 soft threshold 예시 (미적용)**
@@ -247,11 +248,11 @@ ai_usage.json
 
 #### 1. 실행 · 종료
 
-Admin 정적 파일은 `admin/admin/`에 있습니다 (`index.html`, `admin.js`, `admin.css`).  
+Admin 정적 파일은 `admin/admin/`에 있습니다 (`index.html`, `admin.js`, `admin.css`, `kpi_descriptions.json`).  
 브라우저 URL `/static/...`은 이 폴더를 가리킵니다.
 
 ```bash
-cd NewsCrawlerMB\NewsCrawlerMB
+cd C:\mycode\NewsCrawler2.0\NewsCrawler2.0
 python -m admin.admin
 ```
 
@@ -267,8 +268,8 @@ python -m admin.admin
 |------|------|
 | 날짜 | `RESULTS_DIR` 하위 폴더 목록 (최신순). 바꾸면 해당 일 JSON 재로드 |
 | **Duplicate** | 본문 중복 제거 pair 검수 |
-| **Selection** | 카테고리별 Top3 + near-miss 검수 (importance + human suitability) |
-| **KPI Summary** | 저장된 라벨 KPI + Selection Threshold Building |
+| **Selection** | 카테고리별 Top3 + near-miss(최대 6) 검수 (importance + human suitability) |
+| **KPI Summary** | Deduplication · Selection - Importance · Selection - Suitability |
 | **Save** | 활성 탭 라벨을 JSON에 저장 |
 
 라벨을 눌러도 디스크에 바로 쓰이지 않습니다. 헤더 **Save**(또는 `Ctrl+Enter`)로 저장해야 JSON에 반영됩니다.  
@@ -359,15 +360,22 @@ memo는 보조(한 줄). 거의 안 써도 됩니다.
 
 #### 6. KPI Summary — 읽는 법
 
-| KPI | 보는 포인트 | 목표 감각 |
-|-----|-------------|-----------|
-| Precision | live drop이 맞았는지 | ≥ 90% |
-| FP (Not duplicate) | 잘못된 삭제 | 최소화 |
-| Top3 important rate | Important / (Important + Not important) | 높게 유지 |
-| Miss rate | near-miss 중 Important 비율 | 줄이기 |
-| Selection Threshold Building | AI band별 important 비율, AI↔human 일치, `08_bonus_scored` 기준 threshold 반환 수 | 표본 쌓인 뒤 soft threshold 검토 |
+KPI는 저장된 라벨만 반영합니다. 하단 **KPI Description**(회색 이탤릭)을 누르면 지표명·산식·설명이 표로 펼쳐집니다 (`admin/admin/kpi_descriptions.json`).
 
-라벨이 거의 없으면 KPI는 `-`에 가깝습니다. **며칠치·수십 건** 쌓인 뒤 추세를 보는 편이 안전합니다.  
+| 섹션 | KPI | 보는 포인트 | 목표 감각 |
+|------|-----|-------------|-----------|
+| Deduplication | Precision | Duplicate / (Duplicate + Not duplicate) | ≥ 90% |
+| | False positive rate | Not duplicate / (Duplicate + Not duplicate) | 최소화 |
+| | Deduplication Labeled → Duplicate / Not duplicate / Unsure | 라벨 표본 규모 | 꾸준히 축적 |
+| Selection - Importance | Top3 important rate | Top3 Important / (Important + Not important) | 높게 유지 |
+| | Miss rate | Near-miss Important / (Important + Not important) | 줄이기 |
+| | Importance / Near-miss Labeled | Top3·near-miss 중요도 라벨 분포 | — |
+| Selection - Suitability | Top3 high rate | Top3 중 AI suitability=`high` 비율 | 추세 관찰 |
+| | AI-Human Agreement | AI·사람 suitability 모두 있는 표본의 일치율 | 표본 쌓인 뒤 |
+| | Suitability Labeled / High / Medium / Low | 사람 라벨 수 + 전체 후보 AI 분포 (`08_bonus_scored`) | — |
+| | Suitability Threshold Simulation | High Only · High & Medium: Average Passed / Empty Category / Less Than 3 Category (개수) | soft threshold 검토 전 참고 |
+
+값이 없거나 0이면 UI는 `-`로 통일합니다. **며칠치·수십 건** 쌓인 뒤 추세를 보는 편이 안전합니다.  
 한 숫자만으로 threshold를 급격히 바꾸지 마세요.
 
 #### 7. 라벨 → 설정 반영 (주 1회, 1건만)
@@ -486,7 +494,7 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 2. 이름: `FICC News Telegram`
 3. 트리거: 매일 오전 06:00
 4. 동작: `run_daily.bat` 실행
-5. 시작 위치: `NewsCrawlerMB\NewsCrawlerMB`
+5. 시작 위치: `C:\mycode\NewsCrawler2.0\NewsCrawler2.0`
 
 로그는 `logs/log_{search_date}.txt`에 자동 저장됩니다.  
 스케줄 실행 시 Excel 빈 창이 뜨면 `.env`에서 `EXCEL_AUTO_OPEN=false` 하거나 `python main.py --no-excel-open`을 쓰면 됩니다.
@@ -495,7 +503,7 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 
 ## 테스트
 
-앱 루트(`NewsCrawlerMB\NewsCrawlerMB`)에서:
+앱 루트(`NewsCrawler2.0\NewsCrawler2.0`)에서:
 
 ```bash
 python -m pytest admin/tests/test_formatter.py -q   # 메시지 포맷 확인

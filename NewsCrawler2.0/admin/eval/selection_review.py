@@ -5,7 +5,7 @@ from typing import Any
 
 from common.models import Article, active_articles
 
-_NEAR_MISS_N = 3
+_NEAR_MISS_N = 6
 _PREVIEW_CHARS = 400
 
 # UI labels: important | not_important | unsure

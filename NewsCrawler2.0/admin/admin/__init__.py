@@ -154,9 +154,15 @@ def _label_kpi_from_selection(selection: dict[str, Any] | None) -> dict[str, Any
     }
     agree_n = 0
     agree_match = 0
+    human_labeled = 0
+    review_total = 0
+    matrix: dict[str, dict[str, int]] = {
+        ai: {h: 0 for h in ("high", "medium", "low")} for ai in ("high", "medium", "low")
+    }
 
     if selection:
         for _cat, kind, row in _iter_review_rows(selection):
+            review_total += 1
             ai_suit = _suit_of(row.get("suitability"))
             if kind == "selected":
                 band_stats[ai_suit]["n_band"] += 1
@@ -171,8 +177,11 @@ def _label_kpi_from_selection(selection: dict[str, Any] | None) -> dict[str, Any
                     band_stats[ai_suit]["unsure"] += 1
 
             human_suit = str(row.get("human_suitability") or "").strip().lower()
+            if human_suit in _VALID_SUIT:
+                human_labeled += 1
             if ai_suit in _VALID_SUIT and human_suit in _VALID_SUIT:
                 agree_n += 1
+                matrix[ai_suit][human_suit] += 1
                 if ai_suit == human_suit:
                     agree_match += 1
 
@@ -190,6 +199,11 @@ def _label_kpi_from_selection(selection: dict[str, Any] | None) -> dict[str, Any
             "matches": agree_match,
             "rate": _rate(agree_match, agree_n),
         },
+        "human_suitability_coverage": {
+            "labeled": human_labeled,
+            "total": review_total,
+        },
+        "ai_human_suitability_matrix": matrix,
     }
 
 
