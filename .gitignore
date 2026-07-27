@@ -40,8 +40,3 @@ downloads/
 results/
 output_json/
 output_excel/
-
-# Cursor (rules는 공유, 나머지 로컬만)
-.cursor/*
-!.cursor/rules/
-!.cursor/rules/**
