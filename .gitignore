@@ -14,7 +14,6 @@ env/
 
 # Logs
 *.log
-logs/
 
 # OS files
 .DS_Store
@@ -38,5 +37,3 @@ data/
 output/
 downloads/
 results/
-output_json/
-output_excel/
