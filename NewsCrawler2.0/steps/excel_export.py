@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pandas as pd
@@ -63,8 +62,6 @@ def export_excel(
     category_order: list[str],
     settings: Settings,
     logger: PipelineLogger,
-    *,
-    auto_open: bool = True,
 ) -> Path | None:
     """body_dedupe 생존 기사를 카테고리별 시트로 Excel 저장한다."""
     active = active_articles(articles)
@@ -112,12 +109,5 @@ def export_excel(
     for category in category_order:
         cnt = len(web_df[web_df["Category"] == category]) if not web_df.empty else 0
         logger.info(f"  - {category}: {cnt}건")
-
-    should_open = auto_open and settings.excel_auto_open
-    if should_open and os.name == "nt" and file_path.exists():
-        try:
-            os.startfile(str(file_path))  # type: ignore[attr-defined]
-        except OSError as exc:
-            logger.error(f"[Excel] 파일 자동 열기 실패: {exc}")
 
     return file_path
