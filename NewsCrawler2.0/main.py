@@ -61,11 +61,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-telegram", action="store_true", help="텔레그램 전송 스킵")
     parser.add_argument("--no-excel", action="store_true", help="Excel 저장 스킵")
     parser.add_argument(
-        "--no-excel-open",
-        action="store_true",
-        help="Excel 저장 후 자동으로 파일을 열지 않음",
-    )
-    parser.add_argument(
         "--from-step",
         type=int,
         default=1,
@@ -81,7 +76,6 @@ def run_pipeline(
     dry_run: bool = False,
     no_telegram: bool = False,
     no_excel: bool = False,
-    no_excel_open: bool = False,
     from_step: int = 1,
 ) -> int:
     settings = load_settings()
@@ -152,13 +146,7 @@ def run_pipeline(
         save_json(dedupe_payload, settings, "dedupe_review.json", logger)
 
         if not no_excel:
-            export_excel(
-                articles,
-                category_order,
-                settings,
-                logger,
-                auto_open=not no_excel_open,
-            )
+            export_excel(articles, category_order, settings, logger)
         else:
             logger.info("[Excel] 스킵 (--no-excel)")
 
@@ -240,7 +228,6 @@ def main() -> int:
             dry_run=args.dry_run,
             no_telegram=args.no_telegram,
             no_excel=args.no_excel,
-            no_excel_open=args.no_excel_open,
             from_step=args.from_step,
         )
     except Exception as exc:

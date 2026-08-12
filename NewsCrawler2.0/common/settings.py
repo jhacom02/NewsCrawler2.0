@@ -99,7 +99,6 @@ class Settings:
     telegram_chat_id: str
 
     disable_web_page_preview: bool
-    excel_auto_open: bool
 
 
 def load_env() -> None:
@@ -167,7 +166,6 @@ def load_settings() -> Settings:
         telegram_bot_token=_env_str("TELEGRAM_BOT_TOKEN"),
         telegram_chat_id=_env_str("TELEGRAM_CHAT_ID"),
         disable_web_page_preview=_env_bool("DISABLE_WEB_PAGE_PREVIEW", True),
-        excel_auto_open=_env_bool("EXCEL_AUTO_OPEN", True),
     )
 
 

@@ -78,7 +78,6 @@ python main.py                  # 기본 실행 (텔레그램 전송 + Excel)
 python main.py --dry-run        # 메시지 콘솔 출력만
 python main.py --no-telegram    # 텔레그램 전송 스킵
 python main.py --no-excel       # Excel 저장 스킵
-python main.py --no-excel-open  # Excel 저장 후 자동 열기 스킵
 python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5부터 재개
 ```
 
@@ -166,7 +165,6 @@ ai_usage.json
 본문 중복 제거 직후 생존 기사를 카테고리별 시트로 저장합니다.
 
 - 파일명: `[{search_date}] FICC_News.xlsx`
-- 자동 열기: `EXCEL_AUTO_OPEN` (기본 true). 스케줄러에서는 `false` 또는 `--no-excel-open` 권장
 
 ### Article 필드
 
@@ -496,8 +494,7 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 4. 동작: `run_daily.bat` 실행
 5. 시작 위치: `C:\mycode\NewsCrawler2.0\NewsCrawler2.0`
 
-로그는 `logs/log_{search_date}.txt`에 자동 저장됩니다.  
-스케줄 실행 시 Excel 빈 창이 뜨면 `.env`에서 `EXCEL_AUTO_OPEN=false` 하거나 `python main.py --no-excel-open`을 쓰면 됩니다.
+로그는 `logs/log_{search_date}.txt`에 자동 저장됩니다.
 
 ---
 
