@@ -1,0 +1,263 @@
+{
+  "date": "2026-08-17",
+  "total_ai_calls": 23,
+  "total_prompt_tokens": 50648,
+  "total_completion_tokens": 2241,
+  "total_tokens": 52889,
+  "total_input_chars": 86493,
+  "requests": [
+    {
+      "step": "ai_sort",
+      "category": "금리",
+      "article_count": 3,
+      "input_chars": 4000,
+      "max_output_tokens": 2500,
+      "prompt_tokens": 2116,
+      "completion_tokens": 116,
+      "total_tokens": 2232,
+      "status": "success"
+    },
+    {
+      "step": "ai_sort",
+      "category": "외환",
+      "article_count": 8,
+      "input_chars": 6458,
+      "max_output_tokens": 2500,
+      "prompt_tokens": 3619,
+      "completion_tokens": 261,
+      "total_tokens": 3880,
+      "status": "success"
+    },
+    {
+      "step": "ai_sort",
+      "category": "원자재",
+      "article_count": 3,
+      "input_chars": 4007,
+      "max_output_tokens": 2500,
+      "prompt_tokens": 2103,
+      "completion_tokens": 117,
+      "total_tokens": 2220,
+      "status": "success"
+    },
+    {
+      "step": "ai_sort",
+      "category": "대체자산",
+      "article_count": 5,
+      "input_chars": 4970,
+      "max_output_tokens": 2500,
+      "prompt_tokens": 2774,
+      "completion_tokens": 176,
+      "total_tokens": 2950,
+      "status": "success"
+    },
+    {
+      "step": "ai_sort",
+      "category": "한국 매크로",
+      "article_count": 13,
+      "input_chars": 8905,
+      "max_output_tokens": 2500,
+      "prompt_tokens": 5210,
+      "completion_tokens": 408,
+      "total_tokens": 5618,
+      "status": "success"
+    },
+    {
+      "step": "ai_sort",
+      "category": "금융권 AI",
+      "article_count": 2,
+      "input_chars": 3446,
+      "max_output_tokens": 2500,
+      "prompt_tokens": 1739,
+      "completion_tokens": 89,
+      "total_tokens": 1828,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "금리",
+      "article_count": 1,
+      "input_chars": 2230,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1383,
+      "completion_tokens": 63,
+      "total_tokens": 1446,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "금리",
+      "article_count": 1,
+      "input_chars": 3296,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1952,
+      "completion_tokens": 62,
+      "total_tokens": 2014,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "금리",
+      "article_count": 1,
+      "input_chars": 2555,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1619,
+      "completion_tokens": 64,
+      "total_tokens": 1683,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "외환",
+      "article_count": 1,
+      "input_chars": 6459,
+      "max_output_tokens": 300,
+      "prompt_tokens": 3747,
+      "completion_tokens": 64,
+      "total_tokens": 3811,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "외환",
+      "article_count": 1,
+      "input_chars": 4784,
+      "max_output_tokens": 300,
+      "prompt_tokens": 2945,
+      "completion_tokens": 63,
+      "total_tokens": 3008,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "외환",
+      "article_count": 1,
+      "input_chars": 2725,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1659,
+      "completion_tokens": 61,
+      "total_tokens": 1720,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "원자재",
+      "article_count": 1,
+      "input_chars": 3046,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1837,
+      "completion_tokens": 66,
+      "total_tokens": 1903,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "원자재",
+      "article_count": 1,
+      "input_chars": 2469,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1510,
+      "completion_tokens": 64,
+      "total_tokens": 1574,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "원자재",
+      "article_count": 1,
+      "input_chars": 3780,
+      "max_output_tokens": 300,
+      "prompt_tokens": 2263,
+      "completion_tokens": 59,
+      "total_tokens": 2322,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "대체자산",
+      "article_count": 1,
+      "input_chars": 7937,
+      "max_output_tokens": 300,
+      "prompt_tokens": 4810,
+      "completion_tokens": 66,
+      "total_tokens": 4876,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "대체자산",
+      "article_count": 1,
+      "input_chars": 2298,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1419,
+      "completion_tokens": 62,
+      "total_tokens": 1481,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "대체자산",
+      "article_count": 1,
+      "input_chars": 2525,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1523,
+      "completion_tokens": 69,
+      "total_tokens": 1592,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "한국 매크로",
+      "article_count": 1,
+      "input_chars": 2430,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1506,
+      "completion_tokens": 69,
+      "total_tokens": 1575,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "한국 매크로",
+      "article_count": 1,
+      "input_chars": 2193,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1370,
+      "completion_tokens": 69,
+      "total_tokens": 1439,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "한국 매크로",
+      "article_count": 1,
+      "input_chars": 2313,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1409,
+      "completion_tokens": 65,
+      "total_tokens": 1474,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "금융권 AI",
+      "article_count": 1,
+      "input_chars": 1334,
+      "max_output_tokens": 300,
+      "prompt_tokens": 783,
+      "completion_tokens": 56,
+      "total_tokens": 839,
+      "status": "success"
+    },
+    {
+      "step": "ai_summary",
+      "category": "금융권 AI",
+      "article_count": 1,
+      "input_chars": 2333,
+      "max_output_tokens": 300,
+      "prompt_tokens": 1352,
+      "completion_tokens": 52,
+      "total_tokens": 1404,
+      "status": "success"
+    }
+  ]
+}

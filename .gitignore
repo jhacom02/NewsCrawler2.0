@@ -12,10 +12,6 @@ env/
 .env
 .env.local
 
-# Logs
-*.log
-logs/
-
 # OS files
 .DS_Store
 Thumbs.db
@@ -38,5 +34,3 @@ data/
 output/
 downloads/
 results/
-output_json/
-output_excel/
