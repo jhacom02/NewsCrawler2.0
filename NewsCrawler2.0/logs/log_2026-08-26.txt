@@ -1,0 +1,213 @@
+2026-08-27 06:00:07 | [INFO] ========== FICC NewsCrawler 파이프라인 시작 ==========
+2026-08-27 06:00:07 | [INFO] 수집 발행일 창: 2026-08-26 ~ 2026-08-26 (results=2026-08-26)
+2026-08-27 06:00:07 | [Step1.Search] 검색 시작 (발행일 2026-08-26 ~ 2026-08-26)
+2026-08-27 06:00:08 | [INFO]   [금리] query='KTB 금리' → 0건
+2026-08-27 06:00:08 | [INFO]   [금리] query='국채선물 저평' → 0건
+2026-08-27 06:00:08 | [INFO]   [금리] query='IRS 금리' → 2건
+2026-08-27 06:00:08 | [INFO]   [금리] query='본드스왑' → 0건
+2026-08-27 06:00:09 | [INFO]   [금리] query='본드포워드' → 0건
+2026-08-27 06:00:09 | [INFO]   [금리] query='스왑스프레드' → 3건
+2026-08-27 06:00:09 | [INFO]   [금리] query='커브 스티프닝' → 0건
+2026-08-27 06:00:09 | [INFO]   [금리] query='커브 플래트닝' → 1건
+2026-08-27 06:00:10 | [INFO]   [금리] query='국고채 입찰' → 4건
+2026-08-27 06:00:10 | [INFO]   [금리] query='초장기채' → 1건
+2026-08-27 06:00:10 | [INFO]   [금리] query='국고채 발행' → 21건
+2026-08-27 06:00:10 | [INFO]   [금리] 합계 32건
+2026-08-27 06:00:11 | [INFO]   [크레딧] query='회사채 수요예측' → 10건
+2026-08-27 06:00:11 | [INFO]   [크레딧] query='회사채 미매각' → 0건
+2026-08-27 06:00:12 | [INFO]   [크레딧] query='회사채 차환' → 28건
+2026-08-27 06:00:12 | [INFO]   [크레딧] query='크레딧 스프레드' → 0건
+2026-08-27 06:00:12 | [INFO]   [크레딧] query='민평 대비' → 0건
+2026-08-27 06:00:13 | [INFO]   [크레딧] query='여전채 스프레드' → 0건
+2026-08-27 06:00:13 | [INFO]   [크레딧] query='신종자본증권 콜' → 4건
+2026-08-27 06:00:13 | [INFO]   [크레딧] query='후순위채 발행' → 0건
+2026-08-27 06:00:13 | [INFO]   [크레딧] query='PF ABCP' → 2건
+2026-08-27 06:00:13 | [INFO]   [크레딧] 합계 44건
+2026-08-27 06:00:14 | [INFO]   [외환] query='달러원 NDF' → 0건
+2026-08-27 06:00:14 | [INFO]   [외환] query='역외 달러원' → 0건
+2026-08-27 06:00:14 | [INFO]   [외환] query='FX 스왑' → 0건
+2026-08-27 06:00:14 | [INFO]   [외환] query='CRS 금리' → 0건
+2026-08-27 06:00:14 | [INFO]   [외환] query='통화스와프' → 2건
+2026-08-27 06:00:16 | [INFO]   [외환] query='달러 조달' → 58건
+2026-08-27 06:00:17 | [INFO]   [외환] query='외화 유동성' → 0건
+2026-08-27 06:00:17 | [INFO]   [외환] query='환헤지 비용' → 1건
+2026-08-27 06:00:17 | [INFO]   [외환] 합계 61건
+2026-08-27 06:00:17 | [INFO]   [원자재] query='두바이유' → 6건
+2026-08-27 06:00:19 | [INFO]   [원자재] query='WTI 가격' → 54건
+2026-08-27 06:00:19 | [INFO]   [원자재] query='탄소배출권' → 9건
+2026-08-27 06:00:19 | [INFO]   [원자재] 합계 69건
+2026-08-27 06:00:21 | [INFO]   [대체자산] query='부동산 PF' → 67건
+2026-08-27 06:00:21 | [INFO]   [대체자산] query='브릿지론 차환' → 0건
+2026-08-27 06:00:22 | [INFO]   [대체자산] query='메자닌 투자' → 6건
+2026-08-27 06:00:22 | [INFO]   [대체자산] query='RCPS 상환' → 7건
+2026-08-27 06:00:22 | [INFO]   [대체자산] query='ABL 대출' → 1건
+2026-08-27 06:00:23 | [INFO]   [대체자산] query='NPL 매각' → 0건
+2026-08-27 06:00:23 | [INFO]   [대체자산] query='대출채권 매각' → 5건
+2026-08-27 06:00:23 | [INFO]   [대체자산] query='펀드 환매' → 11건
+2026-08-27 06:00:23 | [INFO]   [대체자산] query='신종자본증권 콜옵션' → 0건
+2026-08-27 06:00:24 | [INFO]   [대체자산] query='해외 부동산 펀드' → 4건
+2026-08-27 06:00:24 | [INFO]   [대체자산] 합계 101건
+2026-08-27 06:00:24 | [INFO]   [한국 매크로] query='가계대출 증가율' → 21건
+2026-08-27 06:00:25 | [INFO]   [한국 매크로] query='스트레스 DSR' → 2건
+2026-08-27 06:00:27 | [INFO]   [한국 매크로] query='주담대 금리' → 58건
+2026-08-27 06:00:27 | [INFO]   [한국 매크로] query='비은행 유동성' → 1건
+2026-08-27 06:00:27 | [INFO]   [한국 매크로] query='저축은행 연체율' → 1건
+2026-08-27 06:00:27 | [INFO]   [한국 매크로] query='새마을금고 연체율' → 0건
+2026-08-27 06:00:27 | [INFO]   [한국 매크로] query='PF 연체율' → 0건
+2026-08-27 06:00:28 | [INFO]   [한국 매크로] query='한은 금융안정' → 3건
+2026-08-27 06:00:28 | [INFO]   [한국 매크로] query='외환당국 개입' → 1건
+2026-08-27 06:00:28 | [INFO]   [한국 매크로] query='RP 매입' → 0건
+2026-08-27 06:00:28 | [INFO]   [한국 매크로] 합계 87건
+2026-08-27 06:00:29 | [INFO]   [금융권 AI] query='금융권 AX' → 8건
+2026-08-27 06:00:31 | [INFO]   [금융권 AI] query='금융권 AI' → 27건
+2026-08-27 06:00:31 | [INFO]   [금융권 AI] query='은행권 생성형 AI' → 0건
+2026-08-27 06:00:31 | [INFO]   [금융권 AI] query='증권사 생성형 AI' → 2건
+2026-08-27 06:00:31 | [INFO]   [금융권 AI] query='보험사 생성형 AI' → 0건
+2026-08-27 06:00:32 | [INFO]   [금융권 AI] query='금융권 AI 리스크' → 7건
+2026-08-27 06:00:32 | [INFO]   [금융권 AI] query='금융권 AI 규제' → 5건
+2026-08-27 06:00:32 | [INFO]   [금융권 AI] 합계 49건
+2026-08-27 06:00:32 | [Step1.Search] 입력 58건 → 출력 443건, 제거 0건, 오류 0건 | 중복 링크 제외 후 443건, 발행일 제외 105건
+2026-08-27 06:00:32 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\01_search_raw.json
+2026-08-27 06:00:32 | [Step2.HardFilter] 하드필터 시작
+2026-08-27 06:00:32 | [Step2.HardFilter] 입력 443건 → 출력 123건, 제거 320건, 오류 0건
+2026-08-27 06:00:32 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\02_hard_filtered.json
+2026-08-27 06:00:34 | [Step3.TitleDedup] 입력 123건 → 출력 120건, 제거 3건, 오류 0건
+2026-08-27 06:00:34 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\03_title_deduped.json
+2026-08-27 06:00:34 | [Step4.BodyFetch] 원문 추출 시작 (120건)
+2026-08-27 06:00:39 | [INFO]   원문 추출 진행 10/120
+2026-08-27 06:00:45 | [INFO]   원문 추출 진행 20/120
+2026-08-27 06:00:50 | [INFO]   원문 추출 진행 30/120
+2026-08-27 06:00:56 | [INFO]   원문 추출 진행 40/120
+2026-08-27 06:01:03 | [INFO]   원문 추출 진행 50/120
+2026-08-27 06:01:10 | [INFO]   원문 추출 진행 60/120
+2026-08-27 06:01:15 | [INFO]   원문 추출 진행 70/120
+2026-08-27 06:01:21 | [INFO]   원문 추출 진행 80/120
+2026-08-27 06:01:27 | [INFO]   원문 추출 진행 90/120
+2026-08-27 06:01:32 | [INFO]   원문 추출 진행 100/120
+2026-08-27 06:01:38 | [INFO]   원문 추출 진행 110/120
+2026-08-27 06:01:43 | [INFO]   원문 추출 진행 120/120
+2026-08-27 06:01:43 | [Step4.BodyFetch] 입력 120건 → 출력 120건, 제거 0건, 오류 0건 | 성공 71건, 실패 45건, 저품질 4건
+2026-08-27 06:01:43 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\04_article_text_saved.json
+2026-08-27 06:01:43 | [INFO] 체크포인트 로드: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\04_article_text_saved.json (443건)
+2026-08-27 06:01:43 | [INFO] [Step 5] body dedupe start (live): input=120, threshold=0.88
+2026-08-27 06:01:43 | [INFO] [Step 5] body failed/low quality dropped=56
+2026-08-27 06:01:43 | [INFO] [Step 5] exact duplicate dropped=0
+2026-08-27 06:01:43 | [INFO] [Step 5] tfidf category='한국 매크로': docs=20, pairs=91, dropped=3
+2026-08-27 06:01:43 | [INFO] [Step 5] tfidf category='대체자산': docs=15, pairs=82, dropped=0
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf category='외환': docs=11, pairs=55, dropped=1
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf category='크레딧': docs=7, pairs=21, dropped=0
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf category='금리': docs=4, pairs=6, dropped=1
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf category='원자재': docs=4, pairs=6, dropped=2
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf category='금융권 AI': docs=3, pairs=3, dropped=0
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf vectorized=64
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf candidate pairs=264
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf duplicate dropped=7
+2026-08-27 06:01:44 | [INFO] [Step 5] body dedupe done (live): output=57, elapsed=1.0s
+2026-08-27 06:01:44 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\05_body_deduped.json
+2026-08-27 06:01:44 | [INFO] [Step 5] body dedupe start (shadow): input=120, threshold=0.84
+2026-08-27 06:01:44 | [INFO] [Step 5] body failed/low quality dropped=56
+2026-08-27 06:01:44 | [INFO] [Step 5] exact duplicate dropped=0
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf category='한국 매크로': docs=20, pairs=91, dropped=11
+2026-08-27 06:01:44 | [INFO] [Step 5] tfidf category='대체자산': docs=15, pairs=82, dropped=1
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf category='외환': docs=11, pairs=55, dropped=6
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf category='크레딧': docs=7, pairs=21, dropped=2
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf category='금리': docs=4, pairs=6, dropped=1
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf category='원자재': docs=4, pairs=6, dropped=3
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf category='금융권 AI': docs=3, pairs=3, dropped=0
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf vectorized=64
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf candidate pairs=264
+2026-08-27 06:01:45 | [INFO] [Step 5] tfidf duplicate dropped=24
+2026-08-27 06:01:45 | [INFO] [Step 5] body dedupe done (shadow): output=64, elapsed=0.9s
+2026-08-27 06:01:45 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\05_body_dedupe_shadow.json
+2026-08-27 06:01:45 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\dedupe_review.json
+2026-08-27 06:01:45 | [INFO] [Excel] 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_excel\[2026-08-26] FICC_News.xlsx (총 57건)
+2026-08-27 06:01:45 | [INFO]   - 금리: 3건
+2026-08-27 06:01:45 | [INFO]   - 크레딧: 7건
+2026-08-27 06:01:45 | [INFO]   - 외환: 10건
+2026-08-27 06:01:45 | [INFO]   - 원자재: 2건
+2026-08-27 06:01:45 | [INFO]   - 대체자산: 15건
+2026-08-27 06:01:45 | [INFO]   - 한국 매크로: 17건
+2026-08-27 06:01:45 | [INFO]   - 금융권 AI: 3건
+2026-08-27 06:01:45 | [Step6.AISort] AI 정렬 시작
+2026-08-27 06:01:45 | [INFO]   금리 AI 정렬 진행 중 ... (3건)
+2026-08-27 06:01:49 | [INFO] [AI Budget] calls 1/40, tokens 2229/100000
+2026-08-27 06:01:49 | [INFO]   크레딧 AI 정렬 진행 중 ... (7건)
+2026-08-27 06:01:54 | [INFO] [AI Budget] calls 2/40, tokens 5857/100000
+2026-08-27 06:01:54 | [INFO]   외환 AI 정렬 진행 중 ... (10건)
+2026-08-27 06:02:03 | [INFO] [AI Budget] calls 3/40, tokens 10440/100000
+2026-08-27 06:02:03 | [INFO]   원자재 AI 정렬 진행 중 ... (2건)
+2026-08-27 06:02:06 | [INFO] [AI Budget] calls 4/40, tokens 12386/100000
+2026-08-27 06:02:06 | [INFO]   대체자산 AI 정렬 진행 중 ... (15건)
+2026-08-27 06:02:13 | [INFO] [AI Budget] calls 5/40, tokens 18512/100000
+2026-08-27 06:02:13 | [INFO]   한국 매크로 AI 정렬 진행 중 ... (17건)
+2026-08-27 06:02:21 | [INFO] [AI Budget] calls 6/40, tokens 25462/100000
+2026-08-27 06:02:21 | [INFO]   금융권 AI AI 정렬 진행 중 ... (3건)
+2026-08-27 06:02:24 | [INFO] [AI Budget] calls 7/40, tokens 27666/100000
+2026-08-27 06:02:24 | [INFO] AI 정렬 완료
+2026-08-27 06:02:24 | [Step6.AISort] 입력 57건 → 출력 57건, 제거 0건, 오류 0건
+2026-08-27 06:02:24 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\06_ai_sorted.json
+2026-08-27 06:02:24 | [INFO] 기본 점수 부여 완료 (퍼센타일 1~100)
+2026-08-27 06:02:24 | [Step7.BaseScore] 입력 57건 → 출력 57건, 제거 0건, 오류 0건
+2026-08-27 06:02:24 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\07_scored.json
+2026-08-27 06:02:24 | [INFO] 추가 점수 합산 및 재정렬 완료 (PRIORITY_PRESS_BONUS_WEIGHT=3, 예: priority10→bonus30)
+2026-08-27 06:02:24 | [Step8.BonusScore] 입력 57건 → 출력 57건, 제거 0건, 오류 0건
+2026-08-27 06:02:24 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\08_bonus_scored.json
+2026-08-27 06:02:24 | [INFO]   [금리] Top3 → 3건
+2026-08-27 06:02:24 | [INFO]   [크레딧] Top3 → 3건
+2026-08-27 06:02:24 | [INFO]   [외환] Top3 → 3건
+2026-08-27 06:02:24 | [INFO]   [원자재] Top3 → 2건
+2026-08-27 06:02:24 | [INFO]   [대체자산] Top3 → 3건
+2026-08-27 06:02:24 | [INFO]   [한국 매크로] Top3 → 3건
+2026-08-27 06:02:24 | [INFO]   [금융권 AI] Top3 → 3건
+2026-08-27 06:02:24 | [Step9.TopSelect] 입력 57건 → 출력 20건, 제거 0건, 오류 0건 | 최대 21건
+2026-08-27 06:02:24 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\09_top3_selected.json
+2026-08-27 06:02:24 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\selection_review.json
+2026-08-27 06:02:24 | [Step10.AISummary] AI 요약 시작 (20건)
+2026-08-27 06:02:24 | [INFO]   [1/20] A001 요약 중
+2026-08-27 06:02:27 | [INFO] [AI Budget] calls 8/40, tokens 28781/100000
+2026-08-27 06:02:27 | [INFO]   [2/20] A025 요약 중
+2026-08-27 06:02:30 | [INFO] [AI Budget] calls 9/40, tokens 30174/100000
+2026-08-27 06:02:30 | [INFO]   [3/20] A018 요약 중
+2026-08-27 06:02:32 | [INFO] [AI Budget] calls 10/40, tokens 32306/100000
+2026-08-27 06:02:32 | [INFO]   [4/20] A037 요약 중
+2026-08-27 06:02:35 | [INFO] [AI Budget] calls 11/40, tokens 33859/100000
+2026-08-27 06:02:35 | [INFO]   [5/20] A033 요약 중
+2026-08-27 06:02:38 | [INFO] [AI Budget] calls 12/40, tokens 38800/100000
+2026-08-27 06:02:38 | [INFO]   [6/20] A040 요약 중
+2026-08-27 06:02:41 | [INFO] [AI Budget] calls 13/40, tokens 40930/100000
+2026-08-27 06:02:41 | [INFO]   [7/20] A121 요약 중
+2026-08-27 06:02:43 | [INFO] [AI Budget] calls 14/40, tokens 45156/100000
+2026-08-27 06:02:43 | [INFO]   [8/20] A081 요약 중
+2026-08-27 06:02:46 | [INFO] [AI Budget] calls 15/40, tokens 48589/100000
+2026-08-27 06:02:46 | [INFO]   [9/20] A094 요약 중
+2026-08-27 06:02:51 | [INFO] [AI Budget] calls 16/40, tokens 51041/100000
+2026-08-27 06:02:51 | [INFO]   [10/20] A192 요약 중
+2026-08-27 06:02:53 | [INFO] [AI Budget] calls 17/40, tokens 53452/100000
+2026-08-27 06:02:53 | [INFO]   [11/20] A145 요약 중
+2026-08-27 06:02:56 | [INFO] [AI Budget] calls 18/40, tokens 56397/100000
+2026-08-27 06:02:56 | [INFO]   [12/20] A220 요약 중
+2026-08-27 06:02:59 | [INFO] [AI Budget] calls 19/40, tokens 58083/100000
+2026-08-27 06:02:59 | [INFO]   [13/20] A265 요약 중
+2026-08-27 06:03:01 | [INFO] [AI Budget] calls 20/40, tokens 60380/100000
+2026-08-27 06:03:01 | [INFO]   [14/20] A251 요약 중
+2026-08-27 06:03:04 | [INFO] [AI Budget] calls 21/40, tokens 61436/100000
+2026-08-27 06:03:04 | [INFO]   [15/20] A311 요약 중
+2026-08-27 06:03:09 | [INFO] [AI Budget] calls 22/40, tokens 63166/100000
+2026-08-27 06:03:09 | [INFO]   [16/20] A325 요약 중
+2026-08-27 06:03:12 | [INFO] [AI Budget] calls 23/40, tokens 65239/100000
+2026-08-27 06:03:12 | [INFO]   [17/20] A320 요약 중
+2026-08-27 06:03:14 | [INFO] [AI Budget] calls 24/40, tokens 67128/100000
+2026-08-27 06:03:14 | [INFO]   [18/20] A439 요약 중
+2026-08-27 06:03:17 | [INFO] [AI Budget] calls 25/40, tokens 68434/100000
+2026-08-27 06:03:17 | [INFO]   [19/20] A421 요약 중
+2026-08-27 06:03:21 | [INFO] [AI Budget] calls 26/40, tokens 69734/100000
+2026-08-27 06:03:21 | [INFO]   [20/20] A430 요약 중
+2026-08-27 06:03:23 | [INFO] [AI Budget] calls 27/40, tokens 73514/100000
+2026-08-27 06:03:23 | [INFO] AI 요약 완료
+2026-08-27 06:03:23 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\10_ai_summarized.json
+2026-08-27 06:03:23 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\ai_usage.json
+2026-08-27 06:03:23 | [INFO] 결과 저장: C:\mycode\NewsCrawler2.0\NewsCrawler2.0\output_json\2026-08-26\11_telegram_payload.json
+2026-08-27 06:03:23 | [INFO] 텔레그램 메시지 1통 생성
+2026-08-27 06:03:23 | [INFO] 텔레그램 전송 (1/1, 3656자)...
+2026-08-27 06:03:25 | [INFO] 2026-08-26 06:03 FICC NewsCrawler 자동 전송 완료
+2026-08-27 06:03:25 | [INFO] ========== 파이프라인 완료 ==========
