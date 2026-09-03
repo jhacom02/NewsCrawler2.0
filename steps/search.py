@@ -120,7 +120,6 @@ def _search_query(
     display = settings.naver_display
     start = settings.naver_start
     end = settings.naver_end
-    # 발행일이 창보다 오래되면 이후 페이지도 더 오래이므로 중단
     hit_older_than_window = False
 
     for start_index in range(start, end + 1, display):
@@ -157,7 +156,6 @@ def _search_query(
 
             pub_day = pub_dt.date()
             if pub_day > end_date:
-                # 창보다 최신(이론상 드묾) → 스킵만
                 date_skipped += 1
                 continue
             if pub_day < start_date:

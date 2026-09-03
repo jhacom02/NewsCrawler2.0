@@ -12,7 +12,6 @@ from common.logger import PipelineLogger
 from common.models import Article, count_active
 from common.settings import Settings
 
-# 봇 탐지·SPA·Fusion CMS 등으로 일반 추출이 자주 실패하는 도메인
 _SPECIAL_HOSTS = frozenset({"chosun.com", "biz.chosun.com", "biz.sbs.co.kr"})
 
 _BROWSER_UA = (
@@ -155,7 +154,6 @@ def _looks_like_article_html(html: str) -> bool:
 
 
 def _validate_html(html: str) -> str | None:
-    """유효하지 않으면 실패 원인, 유효하면 None."""
     if not html or not html.strip():
         return "빈 응답"
     if len(html.strip()) < _MIN_HTML_CHARS and not _looks_like_article_html(html):
@@ -236,7 +234,6 @@ def _extract_chosun_fusion_fallback(html: str) -> str | None:
     extracted = _extract_with_trafilatura(rebuilt)
     if extracted:
         return extracted
-    # trafilatura가 단순 HTML에서도 실패하면 문단 직접 결합
     elements = global_content.get("content_elements") or []
     texts = [
         e.get("content", "").strip()
@@ -269,7 +266,6 @@ def _fetch_html(
     settings: Settings,
     special: bool,
 ) -> tuple[str | None, str | None]:
-    """(html, error_reason). 성공 시 error_reason은 None."""
     headers = _browser_headers(url) if special else _DEFAULT_HEADERS
     last_reason = "요청 실패"
     attempts = _MAX_FETCH_ATTEMPTS if special else 1
@@ -289,7 +285,6 @@ def _fetch_html(
         else:
             if response.status_code >= 400:
                 last_reason = _http_error_reason(response.status_code)
-                # 4xx(429 제외)는 재시도해도 동일할 가능성이 큼
                 if response.status_code < 500 and response.status_code != 429:
                     return None, last_reason
             else:
@@ -306,7 +301,6 @@ def _fetch_html(
 
 
 def _fetch_body_from_html(html: str, *, host: str) -> tuple[str | None, str | None]:
-    """(body, error_reason)."""
     body = _extract_with_trafilatura(html)
     if body:
         return body, None
@@ -326,7 +320,6 @@ def _fetch_body(link: str, settings: Settings, session: requests.Session) -> str
 
     html, error = _fetch_html(link, session=session, settings=settings, special=special)
     if html is None:
-        # SBS hub/SPA 셸은 본문이 없으므로 AMP로 바로 fallback
         if host == "biz.sbs.co.kr":
             amp_url = _sbs_amp_url(link)
             if amp_url:

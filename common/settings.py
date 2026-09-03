@@ -108,7 +108,6 @@ def load_env() -> None:
 def load_settings() -> Settings:
     load_env()
     window: CollectWindow = compute_collect_window()
-    # SEARCH_DATE override keeps results/logs folder label; collect window always PC-style unless overridden
     search_date = _env_str("SEARCH_DATE") or window.run_date_label
     collect_start = _env_str("COLLECT_START_DATE") or window.start_date.isoformat()
     collect_end = _env_str("COLLECT_END_DATE") or window.end_date.isoformat()

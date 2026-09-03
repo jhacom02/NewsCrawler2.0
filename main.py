@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Step 5 TF-IDF 전 OpenBLAS 피크 메모리 완화 (라이브러리 로드 전 설정)
 for _blas_key in (
     "OPENBLAS_NUM_THREADS",
     "OMP_NUM_THREADS",

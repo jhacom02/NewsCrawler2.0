@@ -147,7 +147,6 @@ def _iter_review_rows(selection: dict[str, Any] | None):
 
 
 def _label_kpi_from_selection(selection: dict[str, Any] | None) -> dict[str, Any]:
-    """A. Label-based metrics from selection_review only."""
     band_stats: dict[str, dict[str, int]] = {
         k: {"n_band": 0, "important": 0, "not_important": 0, "unsure": 0, "n_decided": 0}
         for k in ("high", "medium", "low", "not_evaluated")
@@ -212,7 +211,6 @@ def _threshold_kpi_from_scored(
     selection: dict[str, Any] | None,
     live_top_ids: set[str] | None,
 ) -> dict[str, Any]:
-    """B. Full-candidate metrics from 08_bonus_scored.json."""
     empty: dict[str, Any] = {
         "available": False,
         "suitability_distribution": {},
@@ -234,7 +232,6 @@ def _threshold_kpi_from_scored(
         )
         bucket[suit] = bucket.get(suit, 0) + 1
 
-    # importance labels keyed by article_id (review)
     importance: dict[str, str] = {}
     if selection:
         for _cat, _kind, row in _iter_review_rows(selection):

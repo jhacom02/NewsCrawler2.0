@@ -38,13 +38,12 @@ class AIBudgetTracker:
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
     total_tokens: int = 0
-    total_input_chars: int = 0  # 관측용 (하드 게이트 아님)
+    total_input_chars: int = 0
     requests: list[AIUsageRequest] = field(default_factory=list)
     budget_exceeded: bool = False
     quota_exceeded: bool = False
 
     def can_call(self) -> bool:
-        """일일 호출 횟수·이미 초과 플래그만 사전 검사한다."""
         if self.budget_exceeded or self.quota_exceeded:
             return False
         return self.total_ai_calls + 1 <= self.settings.max_daily_ai_calls
@@ -157,7 +156,6 @@ def _mark_request_sent() -> None:
 
 
 def _parse_error_body(response: requests.Response) -> tuple[str, str]:
-    """Returns (error_code, short_message)."""
     try:
         data = response.json()
         err = data.get("error") or {}
@@ -195,11 +193,6 @@ def chat_completion(
     category: str = "",
     article_count: int = 0,
 ) -> tuple[str | None, str | None]:
-    """OpenAI chat completion with pacing, Retry-After/backoff, and logical CALLS accounting.
-
-    CALLS: 논리 요청당 1회만 산입 (중간 429 재시도는 미차감).
-    TOTAL_TOKENS: 성공 응답 usage만 합산.
-    """
     if not settings.openai_api_key:
         return None, "missing_api_key"
 

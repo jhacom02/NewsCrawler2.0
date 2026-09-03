@@ -63,7 +63,6 @@ def export_excel(
     settings: Settings,
     logger: PipelineLogger,
 ) -> Path | None:
-    """body_dedupe 생존 기사를 카테고리별 시트로 Excel 저장한다."""
     active = active_articles(articles)
     output_dir = settings.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)

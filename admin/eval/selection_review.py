@@ -8,7 +8,6 @@ from common.models import Article, active_articles
 _NEAR_MISS_N = 6
 _PREVIEW_CHARS = 400
 
-# UI labels: important | not_important | unsure
 _LEGACY_LABELS = {
     "must_read": "important",
     "ok": "important",
@@ -101,7 +100,6 @@ def build_selection_review(
     top_n: int = 3,
     previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build selection_review.json: TopN + near-miss per category."""
     selected_ids = {a.article_id for a in selected_articles}
     by_category: dict[str, list[Article]] = defaultdict(list)
     for article in active_articles(scored_articles):
@@ -113,7 +111,6 @@ def build_selection_review(
         selected_rows = [
             _article_row(a) for a in items if a.article_id in selected_ids
         ][:top_n]
-        # Preserve TopN order from select_top when possible
         order = {
             a.article_id: i
             for i, a in enumerate(selected_articles)

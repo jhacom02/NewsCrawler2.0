@@ -16,9 +16,7 @@ from common.models import Article, count_active
 from common.priority import load_priority_press, pick_representative
 from common.settings import Settings
 
-# 벡터화 입력만 제한 (원문 body는 이후 AI 요약용으로 유지)
 _TFIDF_TEXT_CAP = 2000
-# dense float32 row 상한 (설정값이 더 커도 메모리 보호를 위해 클램프)
 _MAX_FEATURES_CAP = 16384
 
 REMOVE_TAG = re.compile(r"<.*?>")
@@ -145,10 +143,6 @@ def _build_tfidf_vectors(
     articles: list[Article],
     settings: Settings,
 ) -> list[dict[int, float]]:
-    """
-    sklearn/numpy 없이 char·word n-gram TF-IDF 벡터를 만든다.
-    문서 단위로 TF를 계산해 피크 메모리를 낮춘다.
-    """
     n_docs = len(articles)
     n_features = min(settings.body_tfidf_max_features, _MAX_FEATURES_CAP)
     min_df = max(1, min(settings.body_tfidf_min_df, n_docs))
@@ -236,7 +230,6 @@ def _tfidf_dedupe_group(
     threshold: float,
     shadow: bool = False,
 ) -> tuple[int, int]:
-    """한 카테고리에 대해 TF-IDF + top-k NN + Union-Find 중복 제거."""
     n = len(group)
     if n < 2:
         return 0, 0
