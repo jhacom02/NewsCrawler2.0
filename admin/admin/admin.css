@@ -1,12 +1,3 @@
-/*
-  NewsCrawler Review Admin — 스타일시트
-  화면: 중복(pair 비교) / 선별(카테고리별 카드) / 요약(KPI)
-  admin.js · index.html 과 클래스명을 맞춰 유지한다.
-*/
-
-/* -------------------------------------------------------------------------- */
-/* 디자인 토큰 (색·분위기는 여기서만 바꾸면 전반에 반영) */
-/* -------------------------------------------------------------------------- */
 :root {
   --bg: #f3eee6;
   --ink: #1c2420;
@@ -21,7 +12,6 @@
   --warn: #8a6a1f;
   --soft: #f7f4ee;
 
-  /* Judge roles (distinct from tab accent / save) */
   --judge-pos-bg: #e6f3ee;
   --judge-pos-border: #5a9e88;
   --judge-pos-fill: #1a7a62;
@@ -35,7 +25,6 @@
   --judge-neu-fill: #9a7b1c;
   --judge-neu-hover: #efe6c4;
 
-  /* Suitability roles (distinct from importance green/red/gold) */
   --judge-suit-high-bg: #e8eef8;
   --judge-suit-high-border: #6b8ec4;
   --judge-suit-high-fill: #2f5f9e;
@@ -62,7 +51,6 @@ body {
   margin: 0;
   font-family: "Segoe UI", "Malgun Gothic", sans-serif;
   color: var(--ink);
-  /* 상단 은은한 그라데이션 + 기본 배경색 */
   background:
     radial-gradient(1200px 500px at 10% -10%, #ddeee8 0%, transparent 55%),
     radial-gradient(900px 400px at 100% 0%, #efe4d4 0%, transparent 50%),
@@ -71,7 +59,7 @@ body {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 상단 바: 제목 · 날짜 선택 · 탭(중복/선별/요약) */
+/* 상단 바 */
 /* -------------------------------------------------------------------------- */
 .top {
   display: flex;
@@ -81,7 +69,7 @@ body {
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 253, 248, 0.86);
-  position: sticky;   /* 스크롤해도 탭·날짜 고정 */
+  position: sticky;
   top: 0;
   z-index: 10;
 }
@@ -97,7 +85,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  margin-left: auto; /* Duplicate / Selection / KPI Summary / Save → 우측 정렬 */
+  margin-left: auto;
 }
 
 .tabs-container {
@@ -105,7 +93,6 @@ body {
   gap: 0.35rem;
 }
 
-/* 탭 · 저장 버튼 공통형 */
 .tabs-container button,
 .tabs-save button {
   border: 1px solid var(--line);
@@ -120,7 +107,6 @@ body {
   background: var(--soft);
 }
 
-/* 저장 버튼 */
 .tabs-save {
   display: flex;
   align-items: center;
@@ -140,7 +126,6 @@ body {
   border-color: var(--save-dark);
 }
 
-/* 선택된 탭 버튼 */
 .tab.active {
   background: var(--accent);
   border-color: var(--accent);
@@ -170,12 +155,12 @@ body {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 본문 레이아웃 · 탭 패널 */
+/* 본문 레이아웃 */
 /* -------------------------------------------------------------------------- */
 main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
 
-.panel { display: none; }           /* 비활성 탭 내용 숨김 */
-.panel.active { display: block; }   /* 활성 탭만 표시 */
+.panel { display: none; }
+.panel.active { display: block; }
 
 .panel-header {
   display: flex;
@@ -212,7 +197,7 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
 }
 
 /* -------------------------------------------------------------------------- */
-/* Filter chips (shared) */
+/* 필터칩 */
 /* -------------------------------------------------------------------------- */
 .filter-bar {
   display: flex;
@@ -395,10 +380,8 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
 }
 
 /* -------------------------------------------------------------------------- */
-/* 리뷰 카드 (.pair) — 중복·선별 탭 공통 */
+/* 리뷰 카드 */
 /* -------------------------------------------------------------------------- */
-
-/* 카드 컨테이너 1건 */
 .pair {
   background: var(--card);
   border: 1px solid var(--line);
@@ -407,7 +390,6 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
   margin-bottom: 0.65rem;
 }
 
-/* 카드 상단 메타(점수·source 등) — identity 칩과 구분 */
 .pair-meta {
   display: flex;
   flex-wrap: wrap;
@@ -417,8 +399,8 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
   margin-bottom: 0.75rem;
   align-items: baseline;
   padding-bottom: 0.55rem;
-  border-bottom: 1px solid var(--line); /* 제목 영역과 시각적으로 분리 */
-  font-variant-numeric: tabular-nums;   /* 점수 자릿수 정렬 */
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 
 .pair-meta .meta {
@@ -427,44 +409,38 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
   align-items: baseline;
 }
 
-/* 메타 키 이름(source, score, …) */
 .pair-meta .meta em {
   font-style: normal;
   font-weight: 500;
   color: var(--muted);
 }
 
-/* 메타 값 — 볼드 없음(중복/선별 통일) */
 .pair-meta .meta .meta-val {
   font-weight: 400;
   color: var(--ink);
 }
 
 /* -------------------------------------------------------------------------- */
-/* 기사 본문 영역: 좌우 비교(중복) / 단일 열(선별) */
+/* 기사 본문 */
 /* -------------------------------------------------------------------------- */
-
-/* 중복 탭: dropped | selected 2열 */
 .cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.55rem;
 }
 
-/* 선별 탭: 기사 1건만 */
 .cols.single {
   grid-template-columns: 1fr;
 }
 
 @media (max-width: 800px) {
-  .cols { grid-template-columns: 1fr; } /* 좁은 화면은 세로 스택 */
+  .cols { grid-template-columns: 1fr; }
 }
 
-/* 한쪽 기사 블록(제목·identity·링크·미리보기) */
 .side h3 {
   margin: 0 0 0.3rem;
   font-size: 0.8rem;
-  text-transform: uppercase; /* dropped / selected / Top #n */
+  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
   padding-left: 0.45rem;
@@ -493,7 +469,6 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
   line-height: 1.35;
 }
 
-/* 제목 아래 category · press · index — 칩 형태(상단 pair-meta와 차별) */
 .side .identity {
   display: flex;
   flex-wrap: wrap;
@@ -531,7 +506,6 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
   color: var(--muted);
 }
 
-/* 원문 body_preview (스크롤 가능) */
 .preview {
   margin-top: 0.35rem;
   font-size: 0.88rem;
@@ -544,14 +518,13 @@ main { padding: 1rem 1.25rem 2.5rem; max-width: 1100px; margin: 0 auto; }
   border-radius: 4px;
 }
 
-/* 미리보기 필드 없을 때 안내 문구 */
 .preview.empty-preview {
   color: var(--muted);
   font-style: italic;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Judge buttons + quiet memo (shared) */
+/* 판단 버튼 */
 /* -------------------------------------------------------------------------- */
 .judge-row,
 .actions.judge-row {
@@ -761,13 +734,12 @@ textarea.memo-quiet:focus-visible {
   outline-offset: 1px;
 }
 
-/* KPI tone aliases */
 .tone-pos, .kpi-metric .kpi-value.tone-pos, .kpi-metric .kpi-value.ok { color: var(--judge-pos-fill); }
 .tone-neg, .kpi-metric .kpi-value.tone-neg, .kpi-metric .kpi-value.danger { color: var(--judge-neg-fill); }
 .tone-neu, .kpi-metric .kpi-value.tone-neu, .kpi-metric .kpi-value.warn { color: var(--judge-neu-fill); }
 
 /* -------------------------------------------------------------------------- */
-/* 선별 탭: 카테고리 구간 헤더 (접기/펼치기) */
+/* 선별 탭 */
 /* -------------------------------------------------------------------------- */
 .cat-block {
   margin-bottom: 0.5rem;
@@ -829,17 +801,14 @@ textarea.memo-quiet:focus-visible {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 요약 탭(KPI) */
+/* 요약 탭 */
 /* -------------------------------------------------------------------------- */
-
-/* 요약 탭 최상위 래퍼 */
 .kpi-page {
   display: flex;
   flex-direction: column;
   gap: 1rem;
 }
 
-/* 날짜·안내 한 줄 */
 .kpi-intro {
   color: var(--muted);
   font-size: 0.92rem;
@@ -851,7 +820,6 @@ textarea.memo-quiet:focus-visible {
   font-weight: 600;
 }
 
-/* 중복 KPI | 선별 KPI 2열; wide 카드는 둘째 줄 전체 */
 .kpi {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1007,7 +975,6 @@ textarea.memo-quiet:focus-visible {
   line-height: 1.4;
 }
 
-/* Precision / Miss rate 등 큰 숫자 영역 */
 .kpi-hero {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1031,7 +998,6 @@ textarea.memo-quiet:focus-visible {
   color: var(--ink);
 }
 
-/* admin.js pctTone() — legacy + tone-* */
 .kpi-metric .kpi-value.warn { color: var(--judge-neu-fill); }
 .kpi-metric .kpi-value.danger { color: var(--judge-neg-fill); }
 .kpi-metric .kpi-value.ok { color: var(--judge-pos-fill); }
@@ -1041,7 +1007,6 @@ textarea.memo-quiet:focus-visible {
   color: var(--muted);
 }
 
-/* 상세 건수 목록 (라벨 | 값) */
 .kpi-rows {
   list-style: none;
   margin: 0;
@@ -1070,7 +1035,6 @@ textarea.memo-quiet:focus-visible {
   color: var(--muted);
 }
 
-/* 라벨 아래 짧은 설명(hint) */
 .kpi-rows .row-label small {
   display: block;
   margin-top: 0.12rem;
@@ -1162,7 +1126,7 @@ textarea.memo-quiet:focus-visible {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 빈 상태 메시지 (JSON 없음 · 항목 없음 · 오류) */
+/* 빈 상태 메시지 */
 /* -------------------------------------------------------------------------- */
 .empty {
   color: var(--muted);

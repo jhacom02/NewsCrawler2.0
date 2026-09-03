@@ -1,5 +1,3 @@
-"""Threshold sweep for body TF-IDF dedupe (on-demand from 04 checkpoint)."""
-
 from __future__ import annotations
 
 import argparse
@@ -85,7 +83,6 @@ def main() -> int:
         logger.error(f"체크포인트 없음: {checkpoint}")
         return 1
 
-    # Temporarily point load via a patched date if needed
     from dataclasses import replace
 
     run_settings = settings

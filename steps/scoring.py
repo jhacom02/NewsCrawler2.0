@@ -13,7 +13,6 @@ def assign_base_scores(
     settings: Settings,
     logger: PipelineLogger,
 ) -> list[Article]:
-    """카테고리별 AI 순위를 1~100 퍼센타일 base_score로 부여한다."""
     input_active = count_active(articles)
     by_category: dict[str, list[Article]] = defaultdict(list)
 
@@ -29,7 +28,6 @@ def assign_base_scores(
         )
         count = len(items)
         for idx, article in enumerate(items):
-            # idx=0 (최상위) → ~100, 동점은 이후 ai_rank/search_order로 해소
             article.base_score = max(1, round(100 * (count - idx) / count))
 
     logger.info("기본 점수 부여 완료 (퍼센타일 1~100)")
@@ -42,7 +40,6 @@ def apply_bonus_and_resort(
     settings: Settings,
     logger: PipelineLogger,
 ) -> list[Article]:
-    """priority_press 등급 × weight를 bonus로 합산 후 재정렬한다."""
     priority_press = load_priority_press(settings)
     weight = settings.priority_press_bonus_weight
     input_active = count_active(articles)

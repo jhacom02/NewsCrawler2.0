@@ -106,7 +106,6 @@ def build_dedupe_review(
     body_articles: list[Article] | None = None,
     previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build dedupe_review.json from live drops (+ optional shadow-only)."""
     by_id_live = {a.article_id: a for a in live_articles}
     body_by_id = {a.article_id: a for a in (body_articles or live_articles)}
 

@@ -116,11 +116,6 @@ def build_ai_sort_user_prompt(
     *,
     max_input_chars: int | None = None,
 ) -> str:
-    """Build sort user prompt. Shrinks per-article preview evenly to fit budget.
-
-    Never truncates article_id / title / query blocks. When max_input_chars is set,
-    finds the largest common preview cap (0.._preview_chars) that fits.
-    """
     if max_input_chars is None:
         return _render_ai_sort_user_prompt(
             category, items, preview_chars=_preview_chars

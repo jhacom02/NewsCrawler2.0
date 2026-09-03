@@ -105,7 +105,6 @@ def _fallback_summary(body: str, settings: Settings) -> str | None:
     sentence = _first_valid_sentence(body)
     if not sentence:
         return None
-    # AI 실패 시 첫 문장 미리보기: 최대 100자 + 말줄임
     preview = sentence[:100]
     if len(sentence) > 100:
         return preview + "..."

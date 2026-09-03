@@ -126,7 +126,6 @@ def dedupe_by_title(
     settings: Settings,
     logger: PipelineLogger,
 ) -> list[Article]:
-    """유사 제목 클러스터에 priority_press 기준 대표만 남긴다."""
     input_active = count_active(articles)
     priority_press = load_priority_press(settings)
 

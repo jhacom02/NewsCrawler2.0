@@ -18,7 +18,6 @@ def pick_representative(
     articles: list[Article],
     priority_press: dict[str, int],
 ) -> Article:
-    """priority(높을수록 우선) → 최신 date → 선순위 search_order."""
     return max(
         articles,
         key=lambda a: (
