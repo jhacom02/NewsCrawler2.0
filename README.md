@@ -81,6 +81,48 @@ python main.py --no-excel       # Excel 저장 스킵
 python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5부터 재개
 ```
 
+### 4. 윈도우 스케줄러 등록
+
+1. `Win + R` → `taskschd.msc` 입력 → 확인
+2. 오른쪽 메뉴에서 **기본 작업 만들기** 클릭
+3. **이름** 입력
+   - 예: `NewsCrawler`
+   - (선택) **설명** 입력
+4. **트리거** 선택
+   - **매일** 선택
+   - 시작 시간: 원하는 시각 (예: `06:00`)
+5. **동작** 선택
+   - **프로그램 시작** 선택
+6. **프로그램/스크립트** 입력
+   - `run_daily.bat`의 전체 경로
+   - 예: `D:\Hannah\MyCodes\MyGit\NewsCrawler2.0\run_daily.bat`
+7. **시작 위치(선택 사항)** 입력(가능하면 채우기)
+   - `run_daily.bat`이 있는 폴더
+   - 예: `D:\Hannah\MyCodes\MyGit\NewsCrawler2.0`
+8. 마지막 **마침**
+
+등록 확인: 작업 스케줄러 라이브러리에서 해당 작업 우클릭 → **실행**으로 즉시 테스트할 수 있습니다.
+
+### 5. 텔레그램 구독
+
+1. 봇 링크(`https://t.me/FICCNewsBot`) 전달
+2. `/start` 입력
+3. 다음날부터 메시지 수신
+
+구독자 정보는 `admin/telegram_admin/subscribers/telegram_subscribers.json`에 저장됩니다.
+
+### 6. 텔레그램 구독자 관리 CLI
+
+```bash
+python -m admin.telegram_admin --list              # 구독자 목록
+python -m admin.telegram_admin --disable <chat_id>  # 비활성화 (메시지 수신 중단)
+python -m admin.telegram_admin --enable <chat_id>   # 재활성화
+python -m admin.telegram_admin --remove <chat_id>   # 삭제
+python -m admin.telegram_admin --dump               # JSON 원본 출력
+```
+
+비활성화된 구독자가 다시 `/start`를 보내도 자동으로 재활성화되지 않습니다. `--enable`로만 복원할 수 있습니다.
+
 ---
 
 ## 파이프라인
