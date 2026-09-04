@@ -123,6 +123,20 @@ python -m admin.telegram_admin --dump               # JSON 원본 출력
 
 비활성화된 구독자가 다시 `/start`를 보내도 자동으로 재활성화되지 않습니다. `--enable`로만 복원할 수 있습니다.
 
+### 7. 내부망에서 Telegram API 우회 (Cloudflare Worker)
+
+`api.telegram.org`가 차단되고 Cloudflare(`*.workers.dev`)는 허용될 때 사용합니다.
+
+1. Cloudflare → Workers & Pages → Worker 생성
+2. [`cloudflare/telegram-api-proxy.js`](cloudflare/telegram-api-proxy.js) 내용을 붙여 배포
+3. 배포 URL을 `.env`에 넣기 (끝 `/` 없이, `/bot` 경로는 코드가 붙임)
+
+```
+TELEGRAM_API_BASE=https://telegram-api-proxy.jhacom02.workers.dev
+```
+
+확인: `python -m admin.tests.test_telegram`
+
 ---
 
 ## 파이프라인
