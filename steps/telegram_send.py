@@ -8,7 +8,7 @@ import requests
 
 from common.logger import PipelineLogger
 from common.settings import Settings
-from common.telegram_subscribers import enabled_chat_ids, ingest_start_updates
+from common.telegram_subscribers import bot_api_url, enabled_chat_ids, ingest_start_updates
 
 
 def send_telegram_message(
@@ -28,7 +28,7 @@ def send_telegram_message(
         logger.error("전송 대상 chat_id가 없습니다")
         return False
 
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    url = bot_api_url(settings, "sendMessage")
     payload = {
         "chat_id": target,
         "text": text,
