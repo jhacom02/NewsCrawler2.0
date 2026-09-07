@@ -34,3 +34,5 @@ data/
 output/
 downloads/
 results/
+output_excel/
+output_json/
