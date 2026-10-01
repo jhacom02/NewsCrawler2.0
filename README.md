@@ -143,7 +143,7 @@ TELEGRAM_API_BASE=https://telegram-api-proxy.jhacom02.workers.dev
 
 `main.py`가 아래 순서로 오케스트레이션합니다.
 
-수집 창은 **발행일 기준 전일**입니다. 전일이 토요일이면 금–토, 일요일이면 금–일.
+수집 창은 **발행일** 기준입니다. 영업일이면 전일 하루입니다. 실행일이 토요일·일요일·공휴일(대체공휴일·선거일 포함, `holidays` 한국 달력)이면 검색·전송 없이 종료 코드 0으로 끝납니다. 쉬는 날 다음 영업일에는 직전 영업일부터 어제까지입니다. 앞에 쉬는 날이 k일이면 (k+1)일입니다. 예: 월요일은 금–일, 2026-10-06(개천절 연휴 다음)은 10/2–10/5. 달력에 없는 임시공휴일은 영업일로 봅니다.
 
 | Step | 모듈 | 설명 |
 |------|------|------|
@@ -192,6 +192,7 @@ TELEGRAM_API_BASE=https://telegram-api-proxy.jhacom02.workers.dev
 
 파일명의 날짜는 **실행 달력이 아니라** `SEARCH_DATE`(미설정 시 수집 창 `end_date` 라벨)입니다.  
 예: 7/16 06:00에 전일(7/15)을 수집하면 `log_2026-07-15.txt`에 append됩니다.  
+토·일·공휴일 스킵은 `logs/log_{실행일}.txt`에 한 줄 남깁니다.  
 각 단계별로 입력/출력/제거/오류 건수와 주요 예외를 기록하며, 콘솔에도 동일하게 출력됩니다.
 
 ### 결과 JSON (`RESULTS_DIR` / `{search_date}/`, 예: `output_json/YYYY-MM-DD/`)
@@ -310,7 +311,7 @@ cd C:\mycode\NewsCrawler2.0\NewsCrawler2.0
 python -m admin.admin
 ```
 
-브라우저: **http://127.0.0.1:8787**  
+브라우저: **http://localhost:8787**  
 포트 변경: `python -m admin.admin --port 8790`  
 종료: 터미널 `Ctrl+C`
 
@@ -546,7 +547,7 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 
 1. **작업 스케줄러** → **기본 작업 만들기**
 2. 이름: `FICC News Telegram`
-3. 트리거: 매일 오전 06:00
+3. 트리거: 매일 오전 06:00 (토·일·공휴일에는 수집 없이 종료)
 4. 동작: `run_daily.bat` 실행
 5. 시작 위치: `C:\mycode\NewsCrawler2.0\NewsCrawler2.0`
 

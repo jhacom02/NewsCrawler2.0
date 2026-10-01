@@ -1,4 +1,5 @@
 python-dotenv
+holidays
 requests
 trafilatura
 pandas

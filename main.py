@@ -5,6 +5,7 @@ import copy
 import json
 import os
 import sys
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ for _blas_key in (
 ):
     os.environ.setdefault(_blas_key, "1")
 
+from common.dates import rest_day_reason
 from common.logger import PipelineLogger
 from common.settings import load_settings, results_day_dir
 from common.storage import (
@@ -70,6 +72,19 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _skip_rest_day(today: date, reason: str) -> int:
+    logs_dir = Path(__file__).resolve().parent / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    line = (
+        f"{datetime.now():%Y-%m-%d %H:%M:%S} | [INFO] "
+        f"{today.isoformat()} {reason}: 토/일/공휴일이라 실행하지 않습니다"
+    )
+    print(line, flush=True)
+    with open(logs_dir / f"log_{today.isoformat()}.txt", "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    return 0
+
+
 def run_pipeline(
     *,
     dry_run: bool = False,
@@ -77,6 +92,11 @@ def run_pipeline(
     no_excel: bool = False,
     from_step: int = 1,
 ) -> int:
+    today = date.today()
+    reason = rest_day_reason(today)
+    if reason:
+        return _skip_rest_day(today, reason)
+
     settings = load_settings()
     logger = PipelineLogger(settings)
     tracker = AIBudgetTracker(settings=settings, logger=logger)
