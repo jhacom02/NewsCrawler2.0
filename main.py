@@ -214,11 +214,12 @@ def run_pipeline(
             logger.info("선별된 기사가 없어 전송을 스킵합니다")
             return 0
 
-        payload = build_telegram_payload(settings.search_date, top_articles, category_order)
+        send_date = date.today().isoformat()
+        payload = build_telegram_payload(send_date, top_articles, category_order)
         save_json(payload, settings, "11_telegram_payload.json", logger)
 
         messages = build_messages(
-            settings.search_date,
+            send_date,
             top_articles,
             category_order,
             settings.telegram_max_chars,

@@ -19,7 +19,11 @@ def select_top_per_category(
 
     selected: list[Article] = []
     for category in category_order:
-        items = by_category.get(category, [])
+        items = [
+            a
+            for a in by_category.get(category, [])
+            if (a.suitability or "").strip().lower() != "low"
+        ]
         items.sort(
             key=lambda a: (
                 -(a.final_score or 0),
