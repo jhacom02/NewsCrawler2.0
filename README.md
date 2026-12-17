@@ -123,20 +123,6 @@ python -m admin.telegram_admin --dump               # JSON 원본 출력
 
 비활성화된 구독자가 다시 `/start`를 보내도 자동으로 재활성화되지 않습니다. `--enable`로만 복원할 수 있습니다.
 
-### 7. 내부망에서 Telegram API 우회 (Cloudflare Worker)
-
-`api.telegram.org`가 차단되고 Cloudflare(`*.workers.dev`)는 허용될 때 사용합니다.
-
-1. Cloudflare → Workers & Pages → Worker 생성
-2. [`cloudflare/telegram-api-proxy.js`](cloudflare/telegram-api-proxy.js) 내용을 붙여 배포
-3. 배포 URL을 `.env`에 넣기 (끝 `/` 없이, `/bot` 경로는 코드가 붙임)
-
-```
-TELEGRAM_API_BASE=https://telegram-api-proxy.jhacom02.workers.dev
-```
-
-확인: `python -m admin.tests.test_telegram`
-
 ---
 
 ## 파이프라인
@@ -524,9 +510,9 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 
 | 파일 | 용도 |
 |------|------|
-| `query.json` | 카테고리별 검색 키워드 |
-| `press.json` | 허용 언론사 도메인 → 언론사명 |
-| `priority_press.json` | 도메인별 가점 **등급** (1~10). 실제 `bonus_score` = 등급 × `PRIORITY_PRESS_BONUS_WEIGHT`(기본 3 → 인포맥스 +30) |
+| `query.json` | 카테고리별 검색 키워드 (비공개. `query.json.example` 참고) |
+| `press.json` | 허용 언론사 도메인 → 언론사명 (비공개. `press.json.example` 참고) |
+| `priority_press.json` | 도메인별 가점 **등급** 1~10 (비공개. `priority_press.json.example` 참고). 실제 `bonus_score` = 등급 × `PRIORITY_PRESS_BONUS_WEIGHT` |
 | `noise_keyword.json` | 제목 노이즈 키워드 |
 
 ### 스코어링 (Step 7–8)

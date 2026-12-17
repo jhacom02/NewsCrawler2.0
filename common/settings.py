@@ -97,7 +97,6 @@ class Settings:
     openai_api_key: str
     telegram_bot_token: str
     telegram_chat_id: str
-    telegram_api_base: str
 
     disable_web_page_preview: bool
 
@@ -165,7 +164,6 @@ def load_settings() -> Settings:
         openai_api_key=_env_str("OPENAI_API_KEY"),
         telegram_bot_token=_env_str("TELEGRAM_BOT_TOKEN"),
         telegram_chat_id=_env_str("TELEGRAM_CHAT_ID"),
-        telegram_api_base=(_env_str("TELEGRAM_API_BASE") or "https://api.telegram.org").rstrip("/"),
         disable_web_page_preview=_env_bool("DISABLE_WEB_PAGE_PREVIEW", True),
     )
 

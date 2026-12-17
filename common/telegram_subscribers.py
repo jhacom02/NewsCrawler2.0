@@ -106,8 +106,7 @@ def remove_subscriber(settings: Settings, chat_id: str | int) -> bool:
 
 
 def bot_api_url(settings: Settings, method: str) -> str:
-    base = settings.telegram_api_base.rstrip("/")
-    return f"{base}/bot{settings.telegram_bot_token}/{method}"
+    return f"https://api.telegram.org/bot{settings.telegram_bot_token}/{method}"
 
 
 def _get_updates(settings: Settings, offset: int) -> list[dict[str, Any]] | None:

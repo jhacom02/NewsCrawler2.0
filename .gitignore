@@ -1,40 +1,11 @@
-# Python cache
+.venv/
 __pycache__/
 *.py[cod]
-*$py.class
-
-# Virtual environment
-.venv/
-venv/
-env/
-
-# Environment variables
 .env
-.env.local
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# VSCode
-.vscode/
-
-# Build / package
-build/
-dist/
-*.egg-info/
-
-# Test / coverage
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Data / output files
-data/
-output/
-downloads/
-results/
 output_excel/
 output_json/
 logs/
-subscribers/
+admin/telegram_admin/subscribers/
+config/query.json
+config/press.json
+config/priority_press.json
