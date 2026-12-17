@@ -71,6 +71,8 @@ copy .env.example .env
 
 필수 항목: `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 
+네이버 검색은 **NAVER API HUB**(네이버 클라우드) Client ID/Secret을 사용합니다. `.env` 변수명은 그대로 두고, 코드가 `X-NCP-APIGW-API-KEY-ID` / `X-NCP-APIGW-API-KEY` 헤더로 호출합니다.
+
 ### 3. 실행
 
 ```bash

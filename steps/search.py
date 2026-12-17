@@ -127,12 +127,12 @@ def _search_query(
             break
 
         api_url = (
-            "https://openapi.naver.com/v1/search/news.json"
+            "https://naverapihub.apigw.ntruss.com/search/v1/news"
             f"?query={encoded_query}&display={display}&start={start_index}&sort=date"
         )
         req = Request(api_url)
-        req.add_header("X-Naver-Client-Id", settings.naver_client_id)
-        req.add_header("X-Naver-Client-Secret", settings.naver_client_secret)
+        req.add_header("X-NCP-APIGW-API-KEY-ID", settings.naver_client_id)
+        req.add_header("X-NCP-APIGW-API-KEY", settings.naver_client_secret)
         req.add_header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
         req.add_header("Connection", "close")
 

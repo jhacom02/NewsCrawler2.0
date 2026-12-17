@@ -9,3 +9,4 @@ admin/telegram_admin/subscribers/
 config/query.json
 config/press.json
 config/priority_press.json
+diagnose/
