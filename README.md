@@ -515,7 +515,7 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 | `query.json` | 카테고리별 검색 키워드 (비공개. `query.json.example` 참고) |
 | `press.json` | 허용 언론사 도메인 → 언론사명 (비공개. `press.json.example` 참고) |
 | `priority_press.json` | 도메인별 가점 **등급** 1~10 (비공개. `priority_press.json.example` 참고). 실제 `bonus_score` = 등급 × `PRIORITY_PRESS_BONUS_WEIGHT` |
-| `noise_keyword.json` | 제목 노이즈 키워드 |
+| `noise_keyword.json` | 제목 노이즈 키워드 (비공개. `noise_keyword.json.example` 참고) |
 
 ### 스코어링 (Step 7–8)
 
