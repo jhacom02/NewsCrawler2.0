@@ -23,7 +23,12 @@ if not exist ".venv\Scripts\python.exe" (
 )
 set "PYTHON_EXE=.venv\Scripts\python.exe"
 
-"%PYTHON_EXE%" main.py
+"%PYTHON_EXE%" tools\validation_daily.py
 set "EXIT_CODE=%ERRORLEVEL%"
+
+powershell.exe -NoProfile -File "%~dp0sync_google_drive.ps1"
+if errorlevel 1 (
+    echo [WARN] Google Drive local copy did not finish. Crawler exit is unchanged.
+)
 
 endlocal & exit /b %EXIT_CODE%

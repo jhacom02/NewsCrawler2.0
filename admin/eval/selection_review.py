@@ -47,6 +47,11 @@ def _article_row(article: Article) -> dict[str, Any]:
         "body_preview": _preview(article.body),
         "human_label": "",
         "human_suitability": "",
+        "canonical_url": article.canonical_url,
+        "article_key": article.article_key,
+        "importance_score": article.importance_score,
+        "primary_category": article.primary_category,
+        "rejection_reason": article.rejection_reason,
     }
 
 
@@ -74,21 +79,73 @@ def _merge_labels(
         name = str(cat.get("category") or "")
         for kind in ("selected", "near_miss"):
             for row in cat.get(kind) or []:
-                labels[_row_key(name, kind, str(row.get("article_id") or ""))] = {
-                    "human_label": normalize_selection_label(
-                        str(row.get("human_label") or "")
-                    ),
+                raw_label = str(row.get("human_label") or "")
+                saved_row = {
+                    "human_label": normalize_selection_label(raw_label),
                     "human_suitability": str(row.get("human_suitability") or "").strip(),
+                    "legacy_human_label": raw_label if raw_label != normalize_selection_label(raw_label) else "",
+                    "human_alt_category": str(row.get("human_alt_category") or ""),
+                    "human_new_info": str(row.get("human_new_info") or ""),
+                    "human_duplicate": str(row.get("human_duplicate") or ""),
+                    "human_summary_quality": str(row.get("human_summary_quality") or ""),
+                    "human_number_missing": str(row.get("human_number_missing") or ""),
+                    "human_fact_error": str(row.get("human_fact_error") or ""),
+                    "human_memo": str(row.get("human_memo") or ""),
                 }
+                labels[_row_key(name, kind, str(row.get("article_id") or ""))] = saved_row
+                url = str(row.get("canonical_url") or "")
+                if url:
+                    labels[_row_key(name, kind, "url:" + url)] = saved_row
     for cat in categories:
         name = str(cat.get("category") or "")
         for kind in ("selected", "near_miss"):
             for row in cat.get(kind) or []:
                 saved = labels.get(_row_key(name, kind, str(row.get("article_id") or "")))
+                if not saved and row.get("canonical_url"):
+                    saved = labels.get(_row_key(name, kind, "url:" + str(row.get("canonical_url"))))
                 if saved:
                     row["human_label"] = saved["human_label"]
                     row["human_suitability"] = saved["human_suitability"]
+                    for key in (
+                        "legacy_human_label",
+                        "human_alt_category",
+                        "human_new_info",
+                        "human_duplicate",
+                        "human_summary_quality",
+                        "human_number_missing",
+                        "human_fact_error",
+                        "human_memo",
+                    ):
+                        if saved.get(key):
+                            row[key] = saved[key]
     return categories
+
+
+def _review_pools(articles: list[Article]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for article in articles:
+        reason = article.rejection_reason or ""
+        status = article.evaluation_status or ""
+        body_status = article.body_status or ""
+        if not reason and status not in {"not_evaluated", "evaluation_failed"} and body_status not in {
+            "failed",
+            "blocked",
+            "snippet_only",
+        }:
+            continue
+        rows.append(
+            {
+                "article_id": article.article_id,
+                "title": article.title,
+                "category": article.primary_category or article.category,
+                "reason": reason or status or body_status,
+                "canonical_url": article.canonical_url,
+                "body_status": body_status,
+            }
+        )
+        if len(rows) >= 40:
+            break
+    return rows
 
 
 def build_selection_review(
@@ -135,4 +192,8 @@ def build_selection_review(
         )
 
     categories = _merge_labels(categories, previous)
-    return {"date": date, "categories": categories}
+    return {
+        "date": date,
+        "categories": categories,
+        "review_pools": _review_pools(scored_articles),
+    }

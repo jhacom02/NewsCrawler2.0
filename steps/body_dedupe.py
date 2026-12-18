@@ -10,6 +10,7 @@ import unicodedata
 import zlib
 from array import array
 from collections import defaultdict
+from collections.abc import Callable
 
 from common.logger import PipelineLogger
 from common.models import Article, count_active
@@ -142,7 +143,9 @@ def _vectorize_text_for_dedupe(body: str) -> str:
 def _build_tfidf_vectors(
     articles: list[Article],
     settings: Settings,
+    normalizer: Callable[[str], str] | None = None,
 ) -> list[dict[int, float]]:
+    normalize = normalizer or normalize_body_for_dedupe
     n_docs = len(articles)
     n_features = min(settings.body_tfidf_max_features, _MAX_FEATURES_CAP)
     min_df = max(1, min(settings.body_tfidf_min_df, n_docs))
@@ -150,7 +153,7 @@ def _build_tfidf_vectors(
     df = array("I", [0]) * n_features
 
     for article in articles:
-        text = _vectorize_text_for_dedupe(article.body or "")
+        text = normalize(article.body or "")[:_TFIDF_TEXT_CAP]
         tf = _ngram_tf(
             text,
             settings.body_tfidf_analyzer,
@@ -172,7 +175,7 @@ def _build_tfidf_vectors(
 
     vectors: list[dict[int, float]] = []
     for article in articles:
-        text = _vectorize_text_for_dedupe(article.body or "")
+        text = normalize(article.body or "")[:_TFIDF_TEXT_CAP]
         tf = _ngram_tf(
             text,
             settings.body_tfidf_analyzer,
@@ -229,12 +232,16 @@ def _tfidf_dedupe_group(
     *,
     threshold: float,
     shadow: bool = False,
+    normalizer: Callable[[str], str] | None = None,
+    picker: Callable[[list[Article], dict[str, int]], Article] | None = None,
+    trace: dict | None = None,
 ) -> tuple[int, int]:
     n = len(group)
     if n < 2:
         return 0, 0
 
-    vectors = _build_tfidf_vectors(group, settings)
+    choose = picker or pick_representative
+    vectors = _build_tfidf_vectors(group, settings, normalizer)
 
     n_neighbors = min(settings.body_nearest_neighbors, n)
     uf = UnionFind(n)
@@ -260,6 +267,16 @@ def _tfidf_dedupe_group(
                 continue
             pair_similarity[(i, j)] = similarity
             candidate_pairs += 1
+            if trace is not None:
+                trace["scored_pairs"].append(
+                    {
+                        "category": group[i].category,
+                        "left_id": group[i].article_id,
+                        "right_id": group[j].article_id,
+                        "similarity": similarity,
+                        "status": "computed",
+                    }
+                )
             if similarity >= threshold:
                 uf.union(i, j)
 
@@ -277,8 +294,9 @@ def _tfidf_dedupe_group(
             continue
 
         group_articles = [group[idx] for idx in members]
-        representative = pick_representative(group_articles, priority_press)
+        representative = choose(group_articles, priority_press)
         rep_idx = id_to_idx[representative.article_id]
+        edge_rows: list[dict] = []
 
         for idx in members:
             article = group[idx]
@@ -286,7 +304,21 @@ def _tfidf_dedupe_group(
                 continue
 
             left, right = (idx, rep_idx) if idx < rep_idx else (rep_idx, idx)
-            similarity = pair_similarity.get((left, right), 0.0)
+            if (left, right) in pair_similarity:
+                similarity = pair_similarity[(left, right)]
+                edge_status = "computed"
+            else:
+                similarity = 0.0
+                edge_status = "uncomputed"
+            if trace is not None:
+                edge_rows.append(
+                    {
+                        "left_id": article.article_id,
+                        "right_id": representative.article_id,
+                        "similarity": None if edge_status == "uncomputed" else similarity,
+                        "status": edge_status,
+                    }
+                )
 
             _mark_duplicate(
                 article,
@@ -296,6 +328,17 @@ def _tfidf_dedupe_group(
                 shadow=shadow,
             )
             dropped += 1
+
+        if trace is not None:
+            trace["groups"].append(
+                {
+                    "stage": "tfidf",
+                    "category": group[0].category,
+                    "member_ids": [group[idx].article_id for idx in members],
+                    "representative_id": representative.article_id,
+                    "edges": edge_rows,
+                }
+            )
 
     return candidate_pairs, dropped
 
@@ -307,8 +350,13 @@ def dedupe_by_body(
     *,
     shadow: bool = False,
     threshold: float | None = None,
+    normalizer: Callable[[str], str] | None = None,
+    picker: Callable[[list[Article], dict[str, int]], Article] | None = None,
+    trace: dict | None = None,
 ) -> list[Article]:
     started = time.perf_counter()
+    normalize = normalizer or normalize_body_for_dedupe
+    choose = picker or pick_representative
     priority_press = load_priority_press(settings)
     mode = "shadow" if shadow else "live"
     cosine_threshold = (
@@ -326,6 +374,24 @@ def dedupe_by_body(
         f"[Step 5] body dedupe start ({mode}): input={input_active}, "
         f"threshold={cosine_threshold}"
     )
+    if trace is not None:
+        trace.clear()
+        trace.update(
+            {
+                "input_articles": len(articles),
+                "input_active": input_active,
+                "invalid_dropped": 0,
+                "valid_bodies": 0,
+                "exact_dropped": 0,
+                "tfidf_dropped": 0,
+                "candidate_pairs": 0,
+                "groups": [],
+                "scored_pairs": [],
+                "threshold": cosine_threshold,
+                "output_active": 0,
+                "elapsed_sec": 0.0,
+            }
+        )
 
     if not shadow:
         _release_dropped_bodies(articles)
@@ -347,7 +413,7 @@ def dedupe_by_body(
             failed_low_quality_dropped += 1
             continue
 
-        normalized = normalize_body_for_dedupe(article.body or "")
+        normalized = normalize(article.body or "")
         if len(normalized) < settings.min_body_length_for_dedupe:
             article.body = "low quality"
             article.drop = True
@@ -373,8 +439,9 @@ def dedupe_by_body(
             hash_survivors.append(group[0])
             continue
 
-        representative = pick_representative(group, priority_press)
+        representative = choose(group, priority_press)
         hash_survivors.append(representative)
+        exact_edges: list[dict] = []
         for article in group:
             if article.article_id == representative.article_id:
                 continue
@@ -386,7 +453,26 @@ def dedupe_by_body(
                 shadow=shadow,
             )
             exact_duplicate_dropped += 1
+            exact_edges.append(
+                {
+                    "left_id": article.article_id,
+                    "right_id": representative.article_id,
+                    "similarity": None,
+                    "status": "exact_hash",
+                }
+            )
+        if trace is not None and len(group) > 1:
+            trace["groups"].append(
+                {
+                    "stage": "exact",
+                    "category": representative.category,
+                    "member_ids": [item.article_id for item in group],
+                    "representative_id": representative.article_id,
+                    "edges": exact_edges,
+                }
+            )
 
+    valid_body_count = len(valid_articles)
     del hash_groups, valid_articles
     gc.collect()
     logger.info(f"[Step 5] exact duplicate dropped={exact_duplicate_dropped}")
@@ -414,6 +500,9 @@ def dedupe_by_body(
                 priority_press,
                 threshold=cosine_threshold,
                 shadow=shadow,
+                normalizer=normalize,
+                picker=choose,
+                trace=trace,
             )
             tfidf_candidate_pairs += pairs
             tfidf_duplicate_dropped += dropped
@@ -437,5 +526,13 @@ def dedupe_by_body(
     logger.info(
         f"[Step 5] body dedupe done ({mode}): output={output_active}, elapsed={elapsed:.1f}s"
     )
+    if trace is not None:
+        trace["invalid_dropped"] = failed_low_quality_dropped
+        trace["valid_bodies"] = valid_body_count
+        trace["exact_dropped"] = exact_duplicate_dropped
+        trace["tfidf_dropped"] = tfidf_duplicate_dropped
+        trace["candidate_pairs"] = tfidf_candidate_pairs
+        trace["output_active"] = output_active
+        trace["elapsed_sec"] = round(elapsed, 3)
 
     return articles

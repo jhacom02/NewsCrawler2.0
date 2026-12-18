@@ -5,7 +5,7 @@ from collections import defaultdict
 from common.logger import PipelineLogger
 from common.models import Article, active_articles, count_active
 from common.priority import load_priority_press
-from common.settings import Settings
+from common.settings import Settings, is_improved
 
 
 def assign_base_scores(
@@ -47,7 +47,12 @@ def apply_bonus_and_resort(
     for article in active_articles(articles):
         priority = int(priority_press.get(article.source_domain, 0))
         article.bonus_score = priority * weight
-        article.final_score = int((article.base_score or 0) + (article.bonus_score or 0))
+        if is_improved(settings) and article.evaluation_status == "evaluated":
+            article.final_score = int(article.importance_score or 0)
+        elif is_improved(settings):
+            article.final_score = 0
+        else:
+            article.final_score = int((article.base_score or 0) + (article.bonus_score or 0))
 
     active = active_articles(articles)
     active.sort(

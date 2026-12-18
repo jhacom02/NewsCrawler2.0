@@ -10,7 +10,9 @@ import trafilatura
 
 from common.logger import PipelineLogger
 from common.models import Article, count_active
-from common.settings import Settings
+from common.settings import Settings, is_improved
+from common.storage import save_json
+from steps.body_text import body_status_from_legacy, clean_body_for_ai
 
 _SPECIAL_HOSTS = frozenset({"chosun.com", "biz.chosun.com", "biz.sbs.co.kr"})
 
@@ -373,14 +375,30 @@ def fetch_article_bodies(
                 logger.info(f"  원문 추출 진행 {i}/{len(targets)}")
 
             body = _fetch_body(article.link, settings, session)
+            status = body_status_from_legacy(body)
             if body.startswith("failed:"):
                 article.body = body
+                if status == "blocked":
+                    article.body_status = "blocked"
+                elif article.search_description:
+                    article.body_status = "snippet_only"
+                else:
+                    article.body_status = status
                 failed += 1
             elif len(body) < settings.min_body_length_for_dedupe:
-                article.body = "low quality"
+                if is_improved(settings):
+                    article.body = body
+                    article.body_status = "partial" if body.strip() else "failed"
+                    article.clean_body = clean_body_for_ai(body)
+                else:
+                    article.body = "low quality"
+                    article.body_status = "low_quality"
                 low_quality += 1
             else:
                 article.body = body
+                article.body_status = "full"
+                if is_improved(settings):
+                    article.clean_body = clean_body_for_ai(body)
                 success += 1
 
             if i < len(targets):
@@ -392,4 +410,33 @@ def fetch_article_bodies(
         count_active(articles),
         extra=f"성공 {success}건, 실패 {failed}건, 저품질 {low_quality}건",
     )
+    save_json(_press_body_stats(articles), settings, "body_fetch_stats.json", logger)
     return articles
+
+
+def _press_body_stats(articles: list[Article]) -> list[dict]:
+    buckets: dict[str, dict] = {}
+    for article in articles:
+        if article.drop and not article.body_status:
+            continue
+        row = buckets.setdefault(
+            article.source_domain or "",
+            {
+                "source_domain": article.source_domain,
+                "attempts": 0,
+                "full": 0,
+                "partial": 0,
+                "blocked": 0,
+                "failed": 0,
+                "low_quality": 0,
+                "snippet_only": 0,
+                "with_description": 0,
+            },
+        )
+        row["attempts"] += 1
+        status = article.body_status or "unknown"
+        if status in row:
+            row[status] += 1
+        if article.search_description:
+            row["with_description"] += 1
+    return list(buckets.values())

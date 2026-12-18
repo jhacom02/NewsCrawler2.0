@@ -69,7 +69,13 @@ def export_excel(
 
     end_label = settings.search_date
     file_name = f"[{end_label}] FICC_News.xlsx"
-    file_path = output_dir / file_name
+    from common.run_context import current_run
+
+    ctx = current_run()
+    if ctx is not None and not ctx.promote:
+        file_path = ctx.run_dir / file_name
+    else:
+        file_path = output_dir / file_name
 
     rows = [
         {

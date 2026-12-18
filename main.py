@@ -18,9 +18,12 @@ for _blas_key in (
 ):
     os.environ.setdefault(_blas_key, "1")
 
+from dataclasses import replace
+
 from common.dates import rest_day_reason
 from common.logger import PipelineLogger
-from common.settings import load_settings, results_day_dir
+from common.run_context import begin_run, current_run, finish_run, set_promote_for_search
+from common.settings import Settings, is_improved, load_settings, results_day_dir
 from common.storage import (
     CHECKPOINT_FILES,
     load_articles,
@@ -38,6 +41,7 @@ from steps.body_fetch import fetch_article_bodies
 from steps.excel_export import export_excel
 from steps.hard_filter import hard_filter_articles
 from steps.scoring import apply_bonus_and_resort, assign_base_scores
+from steps.info_guard import annotate_dedupe_policy
 from steps.search import search_articles
 from steps.telegram_format import build_messages, build_telegram_payload
 from steps.telegram_send import send_telegram_messages
@@ -69,6 +73,8 @@ def parse_args() -> argparse.Namespace:
         metavar="N",
         help="지정 단계부터 실행 (5 이상이면 이전 단계 결과 JSON 로드)",
     )
+    parser.add_argument("--profile", choices=("legacy", "improved"), default=None)
+    parser.add_argument("--promote", action="store_true", help="같은 날짜의 기존 결과를 이 실행으로 교체")
     return parser.parse_args()
 
 
@@ -85,20 +91,78 @@ def _skip_rest_day(today: date, reason: str) -> int:
     return 0
 
 
+def apply_run_overrides(
+    settings: Settings,
+    *,
+    profile: str | None = None,
+    collect_start: str | None = None,
+    collect_end: str | None = None,
+    search_date: str | None = None,
+    results_dir: Path | None = None,
+    logs_dir: Path | None = None,
+    output_dir: Path | None = None,
+    record_search_discovery: bool = False,
+) -> Settings:
+    updates: dict[str, Any] = {}
+    if profile:
+        updates["pipeline_profile"] = profile
+    if collect_start:
+        updates["collect_start_date"] = collect_start
+    if collect_end:
+        updates["collect_end_date"] = collect_end
+    if search_date:
+        updates["search_date"] = search_date
+    if results_dir is not None:
+        updates["results_dir"] = Path(results_dir)
+    if logs_dir is not None:
+        updates["logs_dir"] = Path(logs_dir)
+    if output_dir is not None:
+        updates["output_dir"] = Path(output_dir)
+    if record_search_discovery:
+        updates["record_search_discovery"] = True
+    if not updates:
+        return settings
+    return replace(settings, **updates)
+
+
 def run_pipeline(
     *,
     dry_run: bool = False,
     no_telegram: bool = False,
     no_excel: bool = False,
     from_step: int = 1,
+    profile: str | None = None,
+    promote: bool = False,
+    collect_start: str | None = None,
+    collect_end: str | None = None,
+    search_date: str | None = None,
+    results_dir: Path | None = None,
+    logs_dir: Path | None = None,
+    output_dir: Path | None = None,
+    record_search_discovery: bool = False,
 ) -> int:
     today = date.today()
     reason = rest_day_reason(today)
     if reason:
         return _skip_rest_day(today, reason)
 
-    settings = load_settings()
+    settings = apply_run_overrides(
+        load_settings(),
+        profile=profile,
+        collect_start=collect_start,
+        collect_end=collect_end,
+        search_date=search_date,
+        results_dir=results_dir,
+        logs_dir=logs_dir,
+        output_dir=output_dir,
+        record_search_discovery=record_search_discovery,
+    )
     logger = PipelineLogger(settings)
+    if settings.pipeline_profile == "improved" and promote:
+        logger.info("improved 실행은 날짜 루트로 승격하지 않음")
+        promote = False
+    kind = "experiment" if no_telegram or dry_run or settings.pipeline_profile == "improved" else "scheduled"
+    run = begin_run(settings, kind=kind, force_promote=promote)
     tracker = AIBudgetTracker(settings=settings, logger=logger)
 
     query_path = settings.config_dir / "query.json"
@@ -120,8 +184,27 @@ def run_pipeline(
         articles = []
 
     if from_step <= 1:
-        articles = search_articles(settings, logger)
+        search_result = search_articles(settings, logger)
+        set_promote_for_search(search_result.status)
+        save_json(
+            {
+                "run_id": run.run_id,
+                "status": search_result.status,
+                "aborted_reason": search_result.aborted_reason,
+                "queries": search_result.diagnostics,
+            },
+            settings,
+            "search_diagnostics.json",
+            logger,
+        )
+        articles = search_result.articles
+        if search_result.status == "failed":
+            logger.error(f"검색 실패: {search_result.aborted_reason or search_result.status}")
+            finish_run("failed")
+            return 1
         save_articles(articles, settings, "01_search_raw.json", logger)
+        if search_result.status == "partial" and not settings.send_partial_telegram:
+            run.notes.append("부분 검색은 텔레그램으로 보내지 않음")
 
     if from_step <= 2:
         articles = hard_filter_articles(articles, settings, logger)
@@ -142,8 +225,12 @@ def run_pipeline(
         shadow_articles = None
         if settings.body_dedupe_shadow_enabled:
             shadow_articles = copy.deepcopy(articles)
+        body_snapshot = {article.article_id: article.body for article in articles}
 
         articles = dedupe_by_body(articles, settings, logger, shadow=False)
+        dedupe_shadow = annotate_dedupe_policy(articles, settings, body_snapshot)
+        if is_improved(settings):
+            save_json(dedupe_shadow, settings, "dedupe_policy_shadow.json", logger)
         save_articles(articles, settings, "05_body_deduped.json", logger)
 
         if shadow_articles is not None:
@@ -203,6 +290,7 @@ def run_pipeline(
         if not top_articles:
             logger.info("선별된 기사가 없어 요약 및 전송을 스킵합니다")
             tracker.save()
+            finish_run("complete")
             return 0
 
         top_articles = summarize_articles(top_articles, settings, logger, tracker)
@@ -212,15 +300,23 @@ def run_pipeline(
     if from_step <= 11:
         if not top_articles:
             logger.info("선별된 기사가 없어 전송을 스킵합니다")
+            finish_run("complete")
             return 0
 
         send_date = date.today().isoformat()
-        payload = build_telegram_payload(send_date, top_articles, category_order)
+        deliverable = top_articles
+        if is_improved(settings):
+            deliverable = [
+                article
+                for article in top_articles
+                if article.summary_status == "ok" and article.ai_summary
+            ]
+        payload = build_telegram_payload(send_date, deliverable, category_order)
         save_json(payload, settings, "11_telegram_payload.json", logger)
 
         messages = build_messages(
             send_date,
-            top_articles,
+            deliverable,
             category_order,
             settings.telegram_max_chars,
         )
@@ -232,12 +328,16 @@ def run_pipeline(
                 logger.info(f"----- Message {i}/{len(messages)} ({len(msg)}자) -----")
                 print(msg)
             logger.info("========== DRY RUN END ==========")
-        elif not no_telegram:
+        elif not no_telegram and not (
+            from_step <= 1 and run.search_status == "partial" and not settings.send_partial_telegram
+        ):
             send_telegram_messages(messages, settings, logger)
+            run.telegram_sent = True
         else:
-            logger.info("텔레그램 전송 스킵 (--no-telegram)")
+            logger.info("텔레그램 전송 스킵")
 
     logger.info("========== 파이프라인 완료 ==========")
+    finish_run("complete")
     return 0
 
 
@@ -249,11 +349,17 @@ def main() -> int:
             no_telegram=args.no_telegram,
             no_excel=args.no_excel,
             from_step=args.from_step,
+            profile=args.profile,
+            promote=args.promote,
         )
     except Exception as exc:
-        settings = load_settings()
+        ctx = current_run()
+        settings = ctx.settings if ctx is not None else load_settings()
         logger = PipelineLogger(settings)
         logger.error("파이프라인 치명적 오류", exc)
+        ctx = current_run()
+        if ctx is not None and ctx.pipeline_status == "running":
+            finish_run("failed")
         return 1
 
 

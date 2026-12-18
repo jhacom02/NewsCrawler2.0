@@ -53,8 +53,9 @@ def group_by_category(
 ) -> dict[str, list[Article]]:
     grouped = {cat: [] for cat in category_order}
     for article in articles:
-        if article.category in grouped:
-            grouped[article.category].append(article)
+        category = article.primary_category if article.primary_category in grouped else article.category
+        if category in grouped:
+            grouped[category].append(article)
     return grouped
 
 

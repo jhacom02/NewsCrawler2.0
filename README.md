@@ -7,42 +7,43 @@
 ## 프로젝트 구조
 
 ```
-NewsCrawler2.0/                     # 레포 루트 (README / .gitignore / theory)
-├── README.md
+NewsCrawler2.0/                          # 레포 루트이자 실행 cwd
+├── main.py
+├── run_daily.bat
+├── requirements.txt
+├── .env                               # gitignore
+├── .env.example
 ├── .gitignore
 ├── .cursorignore
-├── .cursor/rules/                 # Cursor 프로젝트 규칙
-├── deduplication_theory_v2.md     # 본문 중복 제거 이론 (참고)
-├── deduplication_theory_v3.md
-└── NewsCrawler2.0/                 # 앱 루트 (실행 cwd)
-    ├── main.py                    # 전체 파이프라인 오케스트레이션
-    ├── run_daily.bat
-    ├── requirements.txt
-    ├── .env / .env.example
-    ├── config/
-    │   ├── query.json
-    │   ├── press.json
-    │   ├── priority_press.json
-    │   └── noise_keyword.json
-    ├── common/                    # models, settings, storage, logger, dates, priority
-    ├── steps/                     # 단계별 모듈 (하위 폴더 없음)
-    │   ├── search.py
-    │   ├── hard_filter.py
-    │   ├── title_dedupe.py
-    │   ├── body_fetch.py
-    │   ├── body_dedupe.py
-    │   ├── excel_export.py
-    │   ├── ai_client.py / ai_prompts.py / ai_sort.py / ai_summary.py
-    │   ├── scoring.py
-    │   ├── top_select.py
-    │   └── telegram_format.py / telegram_send.py
-    ├── admin/
-    │   ├── admin/                 # 로컬 리뷰 UI (index.html, admin.js, admin.css, kpi_descriptions.json)
-    │   ├── eval/                  # dedupe_review / selection_review / sweep
-    │   └── tests/
-    ├── logs/                      # log_{search_date}.txt
-    ├── output_json/YYYY-MM-DD/    # RESULTS_DIR — 단계별 JSON · review
-    └── output_excel/              # OUTPUT_DIR — [{search_date}] FICC_News.xlsx
+├── README.md
+├── config/
+│   ├── query.json                     # gitignore
+│   ├── query.json.example
+│   ├── query_candidates.json          # 미검증 후보
+│   ├── press.json                     # gitignore
+│   ├── press.json.example
+│   ├── priority_press.json            # gitignore
+│   ├── priority_press.json.example
+│   ├── noise_keyword.json             # gitignore. legacy
+│   ├── noise_keyword.json.example
+│   └── noise_rules.json               # improved
+├── common/                            # models, settings, dates, storage, run_context, url_identity
+├── steps/                             # search, filter, dedupe, AI, scoring, telegram
+├── tools/                             # query_benchmark.py, pipeline_benchmark.py
+├── tests/                             # run_tests.py, test_improvement.py, test_followup.py
+├── admin/
+│   ├── admin/                         # index.html, admin.js, admin.css
+│   ├── eval/                          # dedupe_review, selection_review, kpi, sweep
+│   ├── telegram_admin/                # 구독자 관리
+│   └── tests/
+├── docs/
+│   ├── NEWSCRAWLER_STATUS.md          # 개발·검증 현황의 기준 문서
+│   ├── NewsCrawler_doc_deep.md
+│   └── NewCrawler_doc_light.md
+├── logs/                              # gitignore. log_{search_date}.txt
+├── output_json/YYYY-MM-DD/            # gitignore. runs/{run_id}/ 포함
+├── output_excel/                      # gitignore
+└── tmp/                               # gitignore. replay와 검색어 비교 결과
 ```
 
 경로 기본값(코드): env 미설정 시 `results/`, `output/`.  
@@ -55,7 +56,7 @@ NewsCrawler2.0/                     # 레포 루트 (README / .gitignore / theor
 ### 1. 의존성 설치
 
 ```bash
-cd C:\mycode\NewsCrawler2.0\NewsCrawler2.0
+cd D:\Hannah\MyCodes\MyGit\NewsCrawler2.0
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
@@ -76,11 +77,13 @@ copy .env.example .env
 ### 3. 실행
 
 ```bash
-python main.py                  # 기본 실행 (텔레그램 전송 + Excel)
-python main.py --dry-run        # 메시지 콘솔 출력만
-python main.py --no-telegram    # 텔레그램 전송 스킵
-python main.py --no-excel       # Excel 저장 스킵
-python main.py --from-step 5    # 04_article_text_saved.json 로드 후 Step 5부터 재개
+python main.py                              # legacy. 텔레그램 전송 + Excel
+python main.py --dry-run                    # 메시지 콘솔 출력만
+python main.py --no-telegram                # 텔레그램 전송 스킵
+python main.py --no-excel                   # Excel 저장 스킵
+python main.py --from-step 5                # 04_article_text_saved.json 로드 후 Step 5부터
+python main.py --profile improved --no-telegram --no-excel
+python main.py --promote                    # 같은 날짜의 기존 날짜 루트 결과를 이 실행으로 교체
 ```
 
 ### 4. 윈도우 스케줄러 등록
@@ -136,16 +139,18 @@ python -m admin.telegram_admin --dump               # JSON 원본 출력
 | Step | 모듈 | 설명 |
 |------|------|------|
 | 1 | `steps.search` | Naver 검색 + `pubDate` 수집 창 필터 (`Article.date` = 발행일시) |
-| 2 | `steps.hard_filter` | 허용 언론사, 노이즈 키워드, 빈 제목/링크 제거 |
-| 3 | `steps.title_dedupe` | 제목 SequenceMatcher + Jaccard → 클러스터 대표는 `priority` → 최신 `date` → `search_order` |
+| 2 | `steps.hard_filter` | 허용 언론사, 노이즈, 빈 제목/링크 제거 |
+| 3 | `steps.title_dedupe` | 제목 SequenceMatcher + Jaccard. 대표는 `priority` → 최신 `date` → `search_order` |
 | 4 | `steps.body_fetch` | 원문 추출. 일반은 requests+trafilatura. `chosun.com` / `biz.chosun.com` / `biz.sbs.co.kr`는 별도 경로 |
 | 5 | `steps.body_dedupe` | SHA256 exact → TF-IDF (+ shadow / `dedupe_review.json`). 대표는 title과 동일 picker |
 | — | `steps.excel_export` | 생존 기사 카테고리별 Excel (`OUTPUT_DIR`, 예: `output_excel/`) |
-| 6 | `steps.ai_sort` | 카테고리별 AI 정렬 + `suitability`(카테고리 적합성) |
-| 7–8 | `steps.scoring` | base_score → priority_press bonus (**suitability 미반영**) |
-| 9 | `steps.top_select` | 카테고리 Top N → `selection_review.json` (**suitability 미반영**) |
-| 10 | `steps.ai_summary` | AI 요약 |
+| 6 | `steps.ai_sort` | legacy: 카테고리별 상대 순위와 `suitability`. improved: 절대 중요도 |
+| 7–8 | `steps.scoring` | legacy: base_score + 언론사 가산. improved: `importance_score`를 final로 사용 |
+| 9 | `steps.top_select` | legacy: `suitability=low` 제외 후 카테고리 Top N. improved: 중요도 기준, 정원 미충원 |
+| 10 | `steps.ai_summary` | AI 요약. legacy는 문장당 50자 절단 |
 | 11 | `steps.telegram_*` | 텔레그램 페이로드·전송 |
+
+표의 기본 동작은 `PIPELINE_PROFILE=legacy`다. improved 차이는 아래 [실행 프로필](#실행-프로필)에 있다.
 
 ### Step 4. 본문 수집 (`body_fetch`)
 
@@ -170,7 +175,8 @@ python -m admin.telegram_admin --dump               # JSON 원본 출력
 - AI 요약: Top3 선정 후 최대 21건만, 기사당 1회 논리 호출 (`OPENAI_MAX_RETRIES` 내 429/5xx 백오프 재시도)
 - OpenAI 요청 pacing: `OPENAI_MIN_INTERVAL_SEC` 간격 + `Retry-After`/exponential backoff. `insufficient_quota`는 재시도하지 않음
 - 일일 AI 예산(최소 안전장치): `MAX_DAILY_AI_CALLS`(논리 요청 성공·최종 실패 1회당 1), `MAX_DAILY_AI_TOTAL_TOKENS`(성공 응답의 실제 usage만 합산). 중간 429 재시도는 CALLS에 미차감
-- 쿼리/기사/AI 요청 실패가 전체 실행을 중단하지 않습니다.
+- 검색 전체가 `failed`이면 이후 단계로 가지 않는다. 일부 쿼리만 실패한 `partial`은 날짜 루트를 덮지 않고, 기본값은 텔레그램을 보내지 않는다.
+- AI 정렬·요약의 개별 실패는 그 기사를 `not_evaluated` 또는 fallback으로 남기고 파이프라인을 계속한다.
 
 ---
 
@@ -203,7 +209,11 @@ selection_review.json
 10_ai_summarized.json
 11_telegram_payload.json
 ai_usage.json
+search_diagnostics.json
+run_manifest.json
 ```
+
+같은 날짜를 다시 실행하면 단계 JSON은 `runs/{run_id}/`에 저장한다. 이미 승격된 날짜 루트 파일은 `--promote` 없이 덮어쓰지 않는다. improved 실행은 여기에 `body_fetch_stats.json`, `dedupe_policy_shadow.json`을 추가할 수 있다.
 
 ### Excel (`OUTPUT_DIR`, 예: `output_excel/`)
 
@@ -217,7 +227,7 @@ ai_usage.json
 {
   "article_id": "A001",
   "date": "2026-07-10 14:30",
-  "category": "채권/금리",
+  "category": "금리",
   "query": "KTB 금리",
   "title": "...",
   "press": "...",
@@ -246,6 +256,8 @@ ai_usage.json
 }
 ```
 
+이후 실행은 위 필드에 더해 `canonical_url`, `article_key`, `matched_queries`, `primary_category`, `body_status`, `clean_body`, `importance_score`, `evaluation_status`를 둘 수 있다. 예전 JSON에 이 키가 없어도 로드된다. `category`와 `query`는 처음 검색된 값이다.
+
 ---
 
 ## 품질 리뷰 (중복 제거 · 중요 선별)
@@ -261,11 +273,11 @@ ai_usage.json
 
 **현재 운영**
 
-- Top3는 기존처럼 `final_score` 기준으로 **무조건 반환**한다.
-- AI `suitability`는 **카테고리 적합성만** 나타낸다 (high/medium/low). FICC 중요도는 `rank`/`base_score`에 반영한다.
-- `low`도 당장 제외하지 않으며, scoring·Top3 선정에 suitability를 쓰지 않는다.
-- 사람 판정: Selection에서 importance(`human_label`)와 `human_suitability`를 분리 기록한다. `human_suitability`도 적합성만 본다.
-- 기사 1건·AI 실패·파싱 누락 시 `suitability=not_evaluated`.
+- legacy Top N은 `final_score` 순이다. `suitability=low`만 후보에서 빼며, 남은 기사가 3건 미만이어도 low로 채우지 않는다.
+- AI `suitability`는 **카테고리 적합성만** 나타낸다 (high/medium/low). legacy에서 FICC 중요도는 `rank`/`base_score`에 반영한다.
+- scoring의 base·bonus 계산에는 suitability를 쓰지 않는다.
+- 사람 판정: Selection에서 importance(`human_label`)와 `human_suitability`를 분리 기록한다. `human_suitability`도 적합성만 본다. `watch`, `wrong_category`는 추가 라벨이다.
+- legacy에서 기사 1건·AI 실패·파싱 누락은 `suitability=not_evaluated`이고 Top N 후보에 남는다. improved는 이 기사를 선정하지 않는다.
 
 **데이터 축적 후**
 
@@ -295,7 +307,7 @@ Admin 정적 파일은 `admin/admin/`에 있습니다 (`index.html`, `admin.js`,
 브라우저 URL `/static/...`은 이 폴더를 가리킵니다.
 
 ```bash
-cd C:\mycode\NewsCrawler2.0\NewsCrawler2.0
+cd D:\Hannah\MyCodes\MyGit\NewsCrawler2.0
 python -m admin.admin
 ```
 
@@ -493,6 +505,30 @@ python -m admin.eval.sweep --thresholds 0.84,0.86,0.88,0.90
 
 ---
 
+## 실행 프로필
+
+기본값은 `PIPELINE_PROFILE=legacy`다. 스케줄러와 운영 `.env`는 자동으로 바뀌지 않는다. 개선 경로는 그 실행에서만 켠다.
+
+```bash
+python main.py --profile improved --no-telegram --no-excel
+python main.py --profile legacy
+```
+
+`legacy`는 기존 검색 페이지 중단, URL query 제거, 노이즈 부분문자열, 퍼센타일 점수, 언론사 가산, 요약 50자 절단을 유지한다. `improved`는 아래를 쓴다.
+
+- 검색 오류와 정상 0건을 구분한다. 일시적 429·5xx·네트워크 오류만 재시도한다. 인증 오류는 쿼리 전체를 이어서 치지 않는다.
+- `display=100`에서 시작해 수집 창보다 최신인 페이지만 있으면 다음 `start`로 간다. `start`는 페이지 번호가 아니라 1부터의 기사 위치다. 한도는 `NAVER_QUERY_MAX_RESULTS`(기본 1000)와 API start 1000이다.
+- 기사 식별 query는 남기고 `utm_*` 같은 추적 값만 뺀다. 같은 기사의 다른 검색어는 `matched_queries`에 누적된다. 기존 `category`/`query`는 처음 발견된 검색 정보다. AI가 고른 분류는 `primary_category`다.
+- 같은 날짜 재실행은 `output_json/YYYY-MM-DD/runs/{run_id}/`에 저장한다. 이미 승격된 날짜 루트는 `--promote` 없이 덮어쓰지 않는다. 검색이 `failed`면 이후 단계를 진행하지 않는다. `partial`은 기본값으로 텔레그램을 보내지 않는다 (`SEND_PARTIAL_TELEGRAM`).
+- 노이즈는 `config/noise_rules.json`이다. IRS 데일리 시황은 연합인포맥스 제목 접두 `IRS 금리`만 제거한다. `마감`·`시황`처럼 넓은 단어는 Shadow로만 표시한다. 운영 `noise_keyword.json`은 legacy용으로 그대로 둔다.
+- 신규 검색어는 `config/query_candidates.json` 후보이며 운영 `query.json`을 바꾸지 않는다. 비교 도구는 `python tools/query_benchmark.py`다. `--live`를 줘도 이 도구는 API를 호출하지 않고 종료한다.
+- AI 평가는 다섯 점수의 합을 코드에서 `importance_score`로 계산한다. 1건이어도 평가한다. 미평가·실패·low·본문 없음·50점대 미만(기본 65점)은 선정하지 않고 정원을 채우지 않는다. 언론사 가산은 동점 순서에만 쓴다.
+- 요약은 2~3불릿, 불릿당 `SUMMARY_BULLET_MAX_CHARS`(기본 90)다. 50자 절단은 improved에서 하지 않는다. 원문에 없는 금액·금리·bp가 있으면 그 요약은 전송하지 않는다.
+- 중복 판정 수식과 임계값(제목 0.8/0.6, 본문 0.88/0.84)은 유지한다. 정규화 개선, 대표 기사 교체, 신규 정보 보호는 Shadow다.
+- `--no-telegram`, `--dry-run`, improved 실행은 실험이다. `--promote`가 없으면 날짜 루트로 승격하지 않는다.
+
+개발·검증 현황은 `docs/NEWSCRAWLER_STATUS.md`가 기준이다. 이론 문서 `docs/NewsCrawler_doc_deep.md`와 `docs/NewCrawler_doc_light.md`는 구현과 달라도 수정하지 않는다. 롤백은 `--profile legacy` 또는 환경 변수 제거다.
+
 ## 설정
 
 ### `.env` — 실행 설정
@@ -515,19 +551,25 @@ threshold, 경로, API 키, AI 토큰 제한 등 모든 숫자/경로 설정은 
 | `query.json` | 카테고리별 검색 키워드 (비공개. `query.json.example` 참고) |
 | `press.json` | 허용 언론사 도메인 → 언론사명 (비공개. `press.json.example` 참고) |
 | `priority_press.json` | 도메인별 가점 **등급** 1~10 (비공개. `priority_press.json.example` 참고). 실제 `bonus_score` = 등급 × `PRIORITY_PRESS_BONUS_WEIGHT` |
-| `noise_keyword.json` | 제목 노이즈 키워드 (비공개. `noise_keyword.json.example` 참고) |
+| `noise_keyword.json` | legacy 제목 노이즈 키워드 (비공개. `noise_keyword.json.example` 참고) |
+| `noise_rules.json` | improved 노이즈. 즉시 제거, 언론사·제목 조건, Shadow 넓은 키워드 |
+| `query_candidates.json` | 검증 전 검색어 후보. 운영 `query.json`을 대체하지 않음 |
 
 ### 스코어링 (Step 7–8)
+
+legacy:
 
 - **base_score**: 카테고리 내 AI 순위를 `round(100 × (N−idx) / N)`으로 **1~100** 정규화. 기사 수 N과 무관.
 - **bonus_score**: `priority_press` × weight (저장·Admin에 보이는 값).
 - **final_score**: base + bonus. 정렬은 `(-final, -bonus, ai_rank, search_order)`.
-- **suitability는 scoring/Top3에 사용하지 않음** (관측·Admin 축적용).
-- 정수 퍼센타일로 **base/final이 같아도** 순서는 `ai_rank`→`search_order`로 결정적 (랜덤 아님).
+- 정수 퍼센타일로 **base/final이 같아도** 순서는 `ai_rank`→`search_order`로 결정적이다.
+- Top N에서 suitability는 `low` 제외에만 쓴다.
+
+improved에서는 `final_score`가 다섯 점수를 합한 `importance_score`다. 언론사 가산은 이 점수에 더하지 않고, 같은 점수일 때의 순서에만 쓴다. 선정 최소 점수는 `IMPORTANCE_MIN_SCORE`(기본 65)다.
 
 ### `steps/ai_prompts.py` — AI 프롬프트
 
-FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다. AI 정렬은 요청 카테고리 문자열을 그대로 쓰는 **단일 rankings 블록**만 허용하며, 임의 하위 분류는 금지합니다. 각 item은 `article_id`, `rank`, `suitability`(카테고리 적합성만)를 반환합니다.
+FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 우선하도록 작성되어 있으며, JSON 스키마·출력 규칙·금지 규칙·fallback 정책이 코드와 연동됩니다. legacy AI 정렬은 요청 카테고리 문자열을 그대로 쓰는 **단일 rankings 블록**만 허용하며, 각 item은 `article_id`, `rank`, `suitability`를 반환합니다. improved 프롬프트는 `steps/ai_prompts_improved.py`에 있고, 주 카테고리와 다섯 점수를 반환한다. 총점은 모델 출력을 그대로 쓰지 않고 코드에서 합산한다.
 
 ---
 
@@ -537,7 +579,7 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 2. 이름: `FICC News Telegram`
 3. 트리거: 매일 오전 06:00 (토·일·공휴일에는 수집 없이 종료)
 4. 동작: `run_daily.bat` 실행
-5. 시작 위치: `C:\mycode\NewsCrawler2.0\NewsCrawler2.0`
+5. 시작 위치: `D:\Hannah\MyCodes\MyGit\NewsCrawler2.0`
 
 로그는 `logs/log_{search_date}.txt`에 자동 저장됩니다.
 
@@ -545,9 +587,10 @@ FICC 트레이더 관점의 중장기 재료성·비즈니스 인사이트를 �
 
 ## 테스트
 
-앱 루트(`NewsCrawler2.0\NewsCrawler2.0`)에서:
+`main.py`가 있는 앱 루트에서:
 
 ```bash
+python tests/run_tests.py
 python -m pytest admin/tests/test_formatter.py -q   # 메시지 포맷 확인
 python -m pytest admin/tests/test_scoring.py -q     # 퍼센타일 base · priority weight
 python -m pytest admin/tests/test_ai_sort.py -q     # suitability · preview budget
@@ -570,7 +613,7 @@ python -m pytest admin/tests/test_telegram.py -q    # 텔레그램 1통 테스�
 | AI `quota_exceeded` | `ai_usage.json` error + OpenAI 계정 잔액/티어 (코드 재시도로 해결 불가) |
 | 텔레그램 실패 | 로그 + `logs/telegram_failed_*.txt` |
 | AI 요약 fallback | 로그 (`AI summary fallback`) |
-| 검색 0건 | NAVER API 키, `query.json` 확인 |
+| 검색 0건 | 로그의 검색 상태가 `empty`인지 `failed`인지 구분. `search_diagnostics.json`의 `error_type` 확인. 정상 0건이면 `query.json`과 수집 창 확인 |
 | 조선/조선비즈/SBS Biz 본문 실패 | `04_*.json`의 `body`가 `failed: …`인지 확인. Fusion/AMP fallback은 `steps/body_fetch.py` |
 
 참고: OpenAI API usage 확인 (https://platform.openai.com/settings/organization/usage)

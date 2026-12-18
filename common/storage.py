@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from common.io_json import atomic_write_json
 from common.logger import PipelineLogger
 from common.models import Article
+from common.run_context import current_run
 from common.settings import Settings, results_day_dir
 
 
@@ -15,21 +17,31 @@ def ensure_results_dir(settings: Settings) -> Path:
     return day_dir
 
 
+def _write_targets(settings: Settings, filename: str) -> list[Path]:
+    ctx = current_run()
+    targets: list[Path] = []
+    if ctx is not None:
+        targets.append(ctx.run_dir / filename)
+        if ctx.promote:
+            targets.append(ensure_results_dir(settings) / filename)
+        return targets
+    return [ensure_results_dir(settings) / filename]
+
+
 def save_articles(
     articles: list[Article],
     settings: Settings,
     filename: str,
     logger: PipelineLogger,
 ) -> None:
-    try:
-        day_dir = ensure_results_dir(settings)
-        path = day_dir / filename
-        payload = [a.to_dict() for a in articles]
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-        logger.info(f"결과 저장: {path}")
-    except OSError as exc:
-        logger.error(f"결과 저장 실패 ({filename})", exc)
+    payload = [a.to_dict() for a in articles]
+    for path in _write_targets(settings, filename):
+        try:
+            atomic_write_json(path, payload)
+            logger.info(f"결과 저장: {path}")
+        except OSError as exc:
+            logger.error(f"결과 저장 실패 ({filename})", exc)
+            raise
 
 
 def save_json(
@@ -38,14 +50,13 @@ def save_json(
     filename: str,
     logger: PipelineLogger,
 ) -> None:
-    try:
-        day_dir = ensure_results_dir(settings)
-        path = day_dir / filename
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        logger.info(f"결과 저장: {path}")
-    except OSError as exc:
-        logger.error(f"결과 저장 실패 ({filename})", exc)
+    for path in _write_targets(settings, filename):
+        try:
+            atomic_write_json(path, data)
+            logger.info(f"결과 저장: {path}")
+        except OSError as exc:
+            logger.error(f"결과 저장 실패 ({filename})", exc)
+            raise
 
 
 def load_json_config(path: Path) -> Any:

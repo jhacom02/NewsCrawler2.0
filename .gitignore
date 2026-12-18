@@ -11,3 +11,4 @@ config/press.json
 config/priority_press.json
 config/noise_keyword.json
 diagnose/
+tmp/

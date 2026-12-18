@@ -6,7 +6,9 @@ from steps.ai_client import AIBudgetTracker, chat_completion, extract_json_conte
 from common.logger import PipelineLogger
 from common.models import Article
 from steps.ai_prompts import AI_SUMMARY_SYSTEM_PROMPT, build_ai_summary_user_prompt
-from common.settings import Settings
+from steps.ai_prompts_improved import AI_SUMMARY_SYSTEM_PROMPT_IMPROVED
+from common.numbers import numbers_grounded
+from common.settings import Settings, is_improved
 
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?。])\s+|\n+")
 REPORTER_PATTERN = re.compile(r"\s*[-–—]\s*[가-힣]{2,4}\s*기자.*$")
@@ -35,14 +37,18 @@ def _summarize_one(
     logger: PipelineLogger,
     tracker: AIBudgetTracker,
 ) -> list[str]:
-    body = article.body or ""
+    improved = is_improved(settings)
+    body = article.clean_body or article.body or ""
     no_body = (
         not body
         or body == "low quality"
         or body == "failed"
-        or body.startswith("failed:")
+        or str(body).startswith("failed:")
+        or (improved and article.body_status not in {"full", "partial"})
     )
     if no_body:
+        article.summary_status = "no_body"
+        article.summary_error = "no_body"
         logger.info(
             f"  AI summary fallback: article_id={article.article_id}, "
             f"title={article.title[:40]}, fail_reason=no_body"
@@ -50,17 +56,26 @@ def _summarize_one(
         return []
 
     truncated_body = truncate_at_sentence(body, settings.max_body_chars_for_ai)
-    user_prompt = build_ai_summary_user_prompt(article.category, article.title, truncated_body)
+    system_prompt = AI_SUMMARY_SYSTEM_PROMPT_IMPROVED if improved else AI_SUMMARY_SYSTEM_PROMPT
+    if improved:
+        user_prompt = (
+            f"카테고리: {article.primary_category or article.category}\n"
+            f"제목: {article.title}\n"
+            f"문장별 최대 글자 수: {settings.summary_bullet_max_chars}\n"
+            f"본문:\n{truncated_body}"
+        )
+    else:
+        user_prompt = build_ai_summary_user_prompt(article.category, article.title, truncated_body)
     user_prompt = truncate_at_sentence(
         user_prompt,
-        settings.max_ai_input_chars_per_request - len(AI_SUMMARY_SYSTEM_PROMPT),
+        settings.max_ai_input_chars_per_request - len(system_prompt),
     )
 
     content, error = chat_completion(
         settings,
         tracker,
         step="ai_summary",
-        system_prompt=AI_SUMMARY_SYSTEM_PROMPT,
+        system_prompt=system_prompt,
         user_prompt=user_prompt,
         max_output_tokens=settings.ai_summary_max_output_tokens,
         category=article.category,
@@ -71,14 +86,34 @@ def _summarize_one(
         try:
             parsed = extract_json_content(content)
             summary = parsed.get("ai_summary")
-            if isinstance(summary, list) and len(summary) >= settings.summary_sentence_count:
-                cleaned = [_clean_summary_sentence(s) for s in summary[: settings.summary_sentence_count]]
+            minimum = 2 if improved else settings.summary_sentence_count
+            maximum = 3 if improved else settings.summary_sentence_count
+            if isinstance(summary, list) and len(summary) >= minimum:
+                cleaned = [
+                    _clean_summary_sentence(str(sentence), settings, improved=improved)
+                    for sentence in summary[:maximum]
+                ]
                 if all(cleaned):
+                    if improved:
+                        missing = numbers_grounded(" ".join(cleaned), body)
+                        if missing:
+                            article.summary_status = "number_mismatch"
+                            article.summary_error = ",".join(missing)
+                            return []
+                        article.summary_status = "ok"
                     return cleaned
         except (ValueError, TypeError, KeyError):
             pass
 
     fallback = _fallback_summary(body, settings)
+    if improved:
+        article.summary_status = "fallback"
+        article.summary_error = error or "invalid_json"
+        logger.info(
+            f"  AI summary fallback: article_id={article.article_id}, "
+            f"title={article.title[:40]}, fail_reason={article.summary_error}"
+        )
+        return []
     if fallback:
         logger.info(
             f"  AI summary fallback: article_id={article.article_id}, "
@@ -93,9 +128,16 @@ def _summarize_one(
     return []
 
 
-def _clean_summary_sentence(text: str) -> str:
+def _clean_summary_sentence(text: str, settings: Settings | None = None, *, improved: bool = False) -> str:
     text = text.strip()
     text = text.replace("...", "")
+    if improved:
+        text = re.sub(r"\s+", " ", text).strip()
+        text = text.rstrip(".").strip()
+        limit = settings.summary_bullet_max_chars if settings else 90
+        if len(text) > limit:
+            return ""
+        return text
     text = re.sub(r"[\"'()\[\]/]", "", text)
     text = re.sub(r"\s+", " ", text)
     return text[:50]

@@ -27,6 +27,12 @@ def sort_articles_by_ai(
     logger: PipelineLogger,
     tracker: AIBudgetTracker,
 ) -> list[Article]:
+    from common.settings import is_improved
+
+    if is_improved(settings):
+        from steps.ai_sort_improved import sort_articles_improved
+
+        return sort_articles_improved(articles, settings, logger, tracker)
     input_active = count_active(articles)
     by_category: dict[str, list[Article]] = defaultdict(list)
 

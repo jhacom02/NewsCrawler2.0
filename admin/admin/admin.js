@@ -43,6 +43,7 @@
   ];
   const JUDGE_SELECTION = [
     { value: "important", label: "Important", key: "T", role: "positive" },
+    { value: "watch", label: "Watch", key: "W", role: "neutral" },
     { value: "not_important", label: "Not important", key: "F", role: "negative" },
     { value: "unsure", label: "Unsure", key: "U", role: "neutral" },
   ];
@@ -50,11 +51,13 @@
     { value: "high", label: "High", key: "H", role: "suit-high" },
     { value: "medium", label: "Medium", key: "M", role: "suit-medium" },
     { value: "low", label: "Low", key: "L", role: "suit-low" },
+    { value: "wrong_category", label: "Wrong category", key: "X", role: "negative" },
   ];
 
   const DEDUPE_LABELS = ["duplicate", "not_duplicate", "unsure", "not_labeled"];
   const SELECTION_LABELS = [
     "important",
+    "watch",
     "not_important",
     "unsure",
     "high",
@@ -736,8 +739,20 @@
         </div>`;
       })
       .join("");
+    selectionList.innerHTML += renderReviewPools(state.selection.review_pools);
 
     updateSelectionStatus(visibleArticles, totalArticles);
+  }
+
+  function renderReviewPools(pools) {
+    if (!pools || !pools.length) return "";
+    const items = pools
+      .map(
+        (row) =>
+          `<li>${esc(row.reason || "")} · ${esc(row.title || "")}</li>`
+      )
+      .join("");
+    return `<section class="cat-block"><h2>Review pool</h2><ul>${items}</ul></section>`;
   }
 
   function fmtPct(v) {

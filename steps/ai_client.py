@@ -48,6 +48,14 @@ class AIBudgetTracker:
             return False
         return self.total_ai_calls + 1 <= self.settings.max_daily_ai_calls
 
+    def can_reserve(self, estimated_tokens: int, reserve_tokens: int) -> bool:
+        if not self.can_call():
+            return False
+        return (
+            self.total_tokens + max(0, estimated_tokens) + max(0, reserve_tokens)
+            <= self.settings.max_daily_ai_total_tokens
+        )
+
     def log_budget_status(self) -> None:
         s = self.settings
         self.logger.info(

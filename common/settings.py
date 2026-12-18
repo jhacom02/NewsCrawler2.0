@@ -100,6 +100,21 @@ class Settings:
 
     disable_web_page_preview: bool
 
+    pipeline_profile: str
+    naver_max_retries: int
+    naver_backoff_base_sec: float
+    naver_backoff_max_sec: float
+    naver_timeout_sec: float
+    naver_max_requests: int
+    naver_max_runtime_sec: float
+    improved_naver_display: int
+    naver_query_max_results: int
+    send_partial_telegram: bool
+    importance_min_score: int
+    summary_bullet_max_chars: int
+    ai_summary_token_reserve: int
+    record_search_discovery: bool = False
+
 
 def load_env() -> None:
     load_dotenv(BASE_DIR / ".env", override=True)
@@ -165,7 +180,31 @@ def load_settings() -> Settings:
         telegram_bot_token=_env_str("TELEGRAM_BOT_TOKEN"),
         telegram_chat_id=_env_str("TELEGRAM_CHAT_ID"),
         disable_web_page_preview=_env_bool("DISABLE_WEB_PAGE_PREVIEW", True),
+        pipeline_profile=_normalize_profile(_env_str("PIPELINE_PROFILE", "legacy")),
+        naver_max_retries=_env_int("NAVER_MAX_RETRIES", 2),
+        naver_backoff_base_sec=_env_float("NAVER_BACKOFF_BASE_SEC", 1.0),
+        naver_backoff_max_sec=_env_float("NAVER_BACKOFF_MAX_SEC", 30.0),
+        naver_timeout_sec=_env_float("NAVER_TIMEOUT_SEC", 10.0),
+        naver_max_requests=_env_int("NAVER_MAX_REQUESTS", 0),
+        naver_max_runtime_sec=_env_float("NAVER_MAX_RUNTIME_SEC", 0.0),
+        improved_naver_display=_env_int("IMPROVED_NAVER_DISPLAY", 100),
+        naver_query_max_results=_env_int("NAVER_QUERY_MAX_RESULTS", 1000),
+        send_partial_telegram=_env_bool("SEND_PARTIAL_TELEGRAM", False),
+        importance_min_score=_env_int("IMPORTANCE_MIN_SCORE", 65),
+        summary_bullet_max_chars=_env_int("SUMMARY_BULLET_MAX_CHARS", 90),
+        ai_summary_token_reserve=_env_int("AI_SUMMARY_TOKEN_RESERVE", 8000),
     )
+
+
+def _normalize_profile(value: str) -> str:
+    profile = (value or "legacy").strip().lower()
+    if profile not in {"legacy", "improved"}:
+        return "legacy"
+    return profile
+
+
+def is_improved(settings: Settings) -> bool:
+    return settings.pipeline_profile == "improved"
 
 
 def results_day_dir(settings: Settings) -> Path:
